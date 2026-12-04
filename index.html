@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motor de licitaciones</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: boletín de trabajo, sobrio, para decidir rápido.
+   IDEA: gaceta de avisos de contratación; cada aviso es una entrada con su veredicto.
+   PICTURE: la lista misma, con el semáforo como marca al margen.
+   COLOUR and TYPE: blanco, tinta #14161a, teal #0b5d63; Libre Caslon en títulos, Inter en el resto.
+   LAYOUT: barra de filtros arriba, lista en una columna de 980px, detalle desplegable en cada aviso. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e7ecec);--mut:light-dark(#5b6168,#9aa6a8);
+--rule:light-dark(#e3e6e8,#22302f);--tint:light-dark(#f3f7f7,#13201f);--teal:light-dark(#0b5d63,#5cc3c9);
+--verde:#1f8a4c;--amarillo:#c99700;--rojo:#c23b2e;--gris:light-dark(#b7bdc2,#4b5658)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4vw,40px)}
+a{color:var(--teal)}
+.wrap{max-width:980px;margin:0 auto;padding:0 max(4vw,16px)}
+header{border-bottom:1px solid var(--rule);padding:22px 0 16px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.who{color:var(--mut);font-size:14px}
+.who button{margin-left:8px}
+.resumen{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:var(--mut)}
+.resumen b{color:var(--ink);font-size:20px;font-weight:600;margin-right:4px}
+.filtros{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px 0}
+.filtros .wrap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+button,select,input{font:inherit;font-size:15px;color:inherit}
+button{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.tabs button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+select,input{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:8px 10px;min-height:40px;font-size:16px}
+input[type=search]{flex:1 1 180px}
+ol{list-style:none;margin:0;padding:0}
+.av{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 14px;padding:16px 0;border-bottom:1px solid var(--rule)}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:7px;background:var(--gris)}
+.dot.verde{background:var(--verde)}.dot.amarillo{background:var(--amarillo)}.dot.rojo{background:var(--rojo)}
+.av h2{font-size:19px}
+.av h2 a{color:inherit;text-decoration:none}.av h2 a:hover{text-decoration:underline}
+.meta{color:var(--mut);font-size:14px;margin-top:4px}
+.cifras{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;margin-top:6px}
+.cifras span{white-space:nowrap}.cifras b{font-weight:600}
+.urg{color:var(--rojo);font-weight:600}
+.acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.si[aria-pressed=true]{background:var(--verde);border-color:var(--verde);color:#fff}
+.no[aria-pressed=true]{background:var(--rojo);border-color:var(--rojo);color:#fff}
+.otro{font-size:13px;color:var(--mut)}
+.porque{flex:1 1 260px;min-height:40px;font-size:15px}
+.porque.guardado{border-color:var(--verde)}
+.nota{font-size:13px;color:var(--mut);margin-top:6px}
+.enc{font-weight:600}.enc.alto{color:var(--verde)}.enc.medio{color:var(--amarillo)}.enc.bajo{color:var(--rojo)}
+.motivos{display:flex;gap:6px;flex-wrap:wrap}
+.motivos button{min-height:34px;padding:4px 10px;font-size:13px}
+.motivos button[aria-pressed=true]{background:var(--tint);border-color:var(--rojo)}
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--teal);font-size:14px;min-height:32px;display:flex;align-items:center}
+.det{background:var(--tint);border-radius:10px;padding:14px 16px;margin-top:6px;font-size:15px}
+.det p{margin:0 0 10px}
+.det ul{margin:0 0 10px;padding-left:18px}
+.req{font-size:14px}.req .e{font-weight:600;white-space:nowrap}
+.e.cumple{color:var(--verde)}.e.no_cumple{color:var(--rojo)}.e.subsanable,.e.no_se_sabe{color:var(--amarillo)}
+.vacio,.login{padding:48px 0;color:var(--mut)}
+.login form{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;max-width:520px}
+.login input{flex:1 1 240px}
+.login .ok{color:var(--teal)}
+.mas{display:block;margin:20px auto}
+footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
+@media(max-width:600px){.av h2{font-size:17px}.resumen{gap:12px}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><h1>Licitaciones del día</h1><div class="who" id="who"></div></div>
+  <div class="resumen" id="resumen"></div>
+</div></header>
+<div class="filtros" id="barra" hidden><div class="wrap">
+  <div class="tabs" id="tabs">
+    <button data-v="revisar" aria-pressed="true">Por revisar</button>
+    <button data-v="gusta" aria-pressed="false">Me gustan</button>
+    <button data-v="descarte" aria-pressed="false">Descartadas</button>
+    <button data-v="todas" aria-pressed="false">Todas</button>
+  </div>
+  <select id="fSem" aria-label="Semáforo"><option value="">Todo semáforo</option><option value="verde">Verde</option><option value="amarillo">Amarillo</option><option value="rojo">Rojo</option><option value="sin">Sin cotizar</option></select>
+  <select id="fFuente" aria-label="Fuente"><option value="">Toda fuente</option></select>
+  <select id="fPerfil" aria-label="Perfil"><option value="">Todo perfil</option><option value="pablo">Encaja con Pablo</option><option value="nelson">Encaja con Nelson</option><option value="diana">Encaja con Diana</option></select>
+  <select id="fOrden" aria-label="Orden"><option value="sem">Orden: semáforo y encaje</option><option value="encaje">Orden: encaje</option><option value="cierre">Orden: cierre</option><option value="puntaje">Orden: puntaje</option></select>
+  <input type="search" id="fTexto" placeholder="Buscar título, entidad, país" aria-label="Buscar">
+</div></div>
+<main class="wrap" id="main"><p class="vacio">Cargando…</p></main>
+<footer class="wrap">Datos: Banco Mundial y SECOP II (datos.gov.co, 1–2 días de atraso). La cotización es previa: DeepSeek estima cantidades y Python calcula. Nada se envía desde aquí.</footer>
+<script>
+{
+const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
+const CLAVE = "sb_publishable_pR4z2PgoEMYXVqmUDHD-Hw_qmNox8Qp"; // pública por diseño; el RLS protege los datos
+// Entrar con el enlace del correo cuenta igual que con el código (lo leemos antes de que supabase-js limpie la URL).
+const llegoPorEnlace = /access_token=|[?&]code=/.test(location.hash + location.search);
+const sb = supabase.createClient(URL_SB, CLAVE);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cop = n => n == null ? "—" : "$" + Math.round(Number(n)).toLocaleString("es-CO");
+const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana"};
+const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II"};
+const MOTIVOS = [["sector","Sector"],["pais","País"],["monto","Monto"],["plazo","Plazo"],["ya_visto","Ya visto"],["otro","Otro"]];
+const RANGO = {verde:0, amarillo:1, sin:2, rojo:3};
+const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
+let yo = null, ops = [], marcas = {}, vista = "revisar", visibles = 60, arrancando = false;
+
+function diasA(f) {
+  if (!f) return null;
+  const hoy = new Date(); hoy.setHours(0,0,0,0);
+  const d = new Date(f); d.setHours(0,0,0,0);
+  return Math.round((d - hoy) / 864e5);
+}
+function fechaCorta(f) { return f ? new Date(f).toLocaleDateString("es-CO", {day:"numeric", month:"short"}) : "—"; }
+
+// La sesión vale solo el día en que se ingresó el código: al cambiar la fecha local se cierra.
+const hoyTxt = () => new Date().toLocaleDateString("en-CA");
+const diaGuardado = () => { try { return localStorage.getItem("motor_dia"); } catch { return null; } };
+const guardarDia = () => { try { localStorage.setItem("motor_dia", hoyTxt()); } catch {} };
+
+async function iniciar() {
+  if (arrancando) return; arrancando = true;
+  let { data: { session } } = await sb.auth.getSession();
+  if (session && llegoPorEnlace) guardarDia();
+  if (session && diaGuardado() !== hoyTxt()) { await sb.auth.signOut(); session = null; }
+  if (!session) { arrancando = false; return pantallaLogin(); }
+  const { data, error } = await sb.rpc("quien_soy");
+  if (error || !data) {
+    $("main").innerHTML = `<div class="login"><h2>Correo sin acceso</h2><p>${esc(session.user.email)} no está en el equipo. Pídele a Pablo que lo agregue a la tabla <code>equipo</code>.</p><button id="salir2">Salir</button></div>`;
+    $("salir2").onclick = salir; return;
+  }
+  yo = data;
+  $("who").innerHTML = `${esc(NOMBRE[yo] || yo)} · hasta medianoche<button id="salir">Salir</button>`;
+  $("salir").onclick = salir;
+  $("barra").hidden = false;
+  await cargar();
+}
+
+function pantallaLogin() {
+  $("main").innerHTML = `<div class="login"><h2>Entrar</h2><p>Escribe tu correo y te llega un código. Con ese código entras por todo el día. Solo funciona para el equipo (Pablo, Nelson y Diana).</p>
+  <form id="fl"><input type="email" id="correo" required placeholder="tu@correo.com" autocomplete="email" aria-label="Correo"><button>Enviar código</button></form>
+  <form id="fc" hidden><input id="codigo" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" placeholder="Código del correo" aria-label="Código"><button>Entrar</button></form>
+  <p id="msg"></p></div>`;
+  let correo = "";
+  const msg = (t, ok) => { $("msg").className = ok ? "ok" : ""; $("msg").textContent = t; };
+  $("fl").onsubmit = async e => {
+    e.preventDefault();
+    correo = $("correo").value.trim().toLowerCase();
+    msg("Enviando…", true);
+    const { error } = await sb.auth.signInWithOtp({ email: correo });
+    if (error) return msg("No se pudo enviar: " + error.message);
+    msg(`Código enviado a ${correo}. Puede tardar un minuto; revisa también spam.`, true);
+    $("fc").hidden = false; $("codigo").focus();
+  };
+  $("fc").onsubmit = async e => {
+    e.preventDefault();
+    msg("Verificando…", true);
+    const { error } = await sb.auth.verifyOtp({ email: correo, token: $("codigo").value.trim(), type: "email" });
+    if (error) return msg("Código inválido o vencido: " + error.message);
+    guardarDia();
+    iniciar();
+  };
+}
+async function salir() { await sb.auth.signOut(); location.reload(); }
+
+async function cargar() {
+  const [p, m] = await Promise.all([
+    sb.from("panel_dia").select("*").order("puntaje", { ascending: false, nullsFirst: false }).limit(1000),
+    sb.from("marcas").select("oportunidad_id,quien,valor,motivo,descripcion"),
+  ]);
+  if (p.error || m.error) { $("main").innerHTML = `<p class="vacio">Error al leer: ${esc((p.error || m.error).message)}</p>`; return; }
+  ops = p.data;
+  marcas = {};
+  for (const x of m.data) (marcas[x.oportunidad_id] ||= {})[x.quien] = x;
+  const fuentes = [...new Set(ops.map(o => o.fuente))];
+  $("fFuente").innerHTML = `<option value="">Toda fuente</option>` + fuentes.map(f => `<option value="${esc(f)}">${esc(FUENTE[f] || f)}</option>`).join("");
+  pintar();
+}
+
+function filtradas() {
+  const sem = $("fSem").value, fu = $("fFuente").value, pe = $("fPerfil").value, q = $("fTexto").value.trim().toLowerCase(), orden = $("fOrden").value;
+  let r = ops.filter(o => {
+    const mia = marcas[o.id]?.[yo]?.valor;
+    if (vista === "revisar" && mia) return false;
+    if (vista === "gusta" && !Object.values(marcas[o.id] || {}).some(x => x.valor === "me_gusta")) return false;
+    if (vista === "descarte" && mia !== "no_interesa") return false;
+    if (sem && (o.semaforo || "sin") !== sem) return false;
+    if (fu && o.fuente !== fu) return false;
+    if (pe && !(o.perfiles_aptos || []).includes(pe)) return false;
+    if (q && !`${o.titulo} ${o.entidad} ${o.pais}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const cierre = o => o.fecha_cierre ? new Date(o.fecha_cierre).getTime() : Infinity;
+  r.sort(orden === "cierre" ? (a, b) => cierre(a) - cierre(b)
+       : orden === "puntaje" ? (a, b) => (b.puntaje ?? -1) - (a.puntaje ?? -1)
+       : orden === "encaje" ? (a, b) => (b.encaje_pct ?? -1) - (a.encaje_pct ?? -1) || (b.puntaje ?? -1) - (a.puntaje ?? -1)
+       : (a, b) => RANGO[a.semaforo || "sin"] - RANGO[b.semaforo || "sin"] || (b.encaje_pct ?? -1) - (a.encaje_pct ?? -1) || (b.puntaje ?? -1) - (a.puntaje ?? -1));
+  return r;
+}
+
+function pintar() {
+  const cuenta = s => ops.filter(o => (o.semaforo || "sin") === s).length;
+  const pendientes = ops.filter(o => !marcas[o.id]?.[yo]).length;
+  $("resumen").innerHTML = `<span><b>${ops.length}</b>abiertas</span><span><b>${pendientes}</b>por revisar</span>
+    <span><b>${cuenta("verde")}</b>verdes</span><span><b>${cuenta("amarillo")}</b>amarillas</span><span><b>${cuenta("rojo")}</b>rojas</span><span><b>${cuenta("sin")}</b>sin cotizar</span>`;
+  const r = filtradas();
+  if (!r.length) { $("main").innerHTML = `<p class="vacio">Nada en esta vista. ${vista === "revisar" ? "Ya revisaste todo." : ""}</p>`; return; }
+  $("main").innerHTML = `<ol>${r.slice(0, visibles).map(fila).join("")}</ol>` + (r.length > visibles ? `<button class="mas" id="mas">Ver ${Math.min(60, r.length - visibles)} más de ${r.length - visibles}</button>` : "");
+  if ($("mas")) $("mas").onclick = () => { visibles += 60; pintar(); };
+}
+
+function fila(o) {
+  const m = marcas[o.id] || {}, mia = m[yo]?.valor;
+  const otros = Object.keys(m).filter(k => k !== yo);
+  const d = diasA(o.fecha_cierre);
+  const cierre = o.fecha_cierre ? `<span class="${d != null && d <= 7 ? "urg" : ""}">Cierra ${esc(fechaCorta(o.fecha_cierre))}${d != null ? ` (${d} d)` : ""}</span>` : `<span>Cierre sin fecha</span>`;
+  return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
+    <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
+    <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
+    <div class="cifras">${cierre}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b></span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
+    <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
+      <input class="porque" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="¿Por qué sí o por qué no?" aria-label="Por qué sí o por qué no"></div>
+    ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "me gusta" : "no le interesa"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
+    ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
+    ${o.semaforo ? `<details><summary>Ver cotización y requisitos</summary><div class="det">Cargando…</div></details>` : ""}
+  </div></li>`;
+}
+
+async function marcar(id, valor, motivo) {
+  const previa = marcas[id]?.[yo];
+  let res;
+  if (previa && previa.valor === valor && motivo === undefined) {
+    res = await sb.from("marcas").delete().match({ oportunidad_id: id, quien: yo });
+    if (!res.error) delete marcas[id][yo];
+  } else {
+    const texto = document.querySelector(`li[data-id="${CSS.escape(id)}"] [data-porque]`)?.value.trim();
+    const fila = { oportunidad_id: id, quien: yo, valor, motivo: motivo ?? (previa?.valor === valor ? previa.motivo : null),
+                   descripcion: texto || previa?.descripcion || null };
+    res = await sb.from("marcas").upsert(fila, { onConflict: "oportunidad_id,quien" });
+    if (!res.error) (marcas[id] ||= {})[yo] = fila;
+  }
+  if (res.error) { alertaEn(id, "No se guardó: " + res.error.message); return; }
+  pintar();
+}
+async function guardarPorque(input, id) {
+  const previa = marcas[id]?.[yo], texto = input.value.trim() || null;
+  if ((previa?.descripcion || null) === texto) return;
+  if (!previa) { alertaEn(id, "Marca primero «Me gusta» o «No me interesa»; el texto se guarda con la marca."); return; }
+  const { error } = await sb.from("marcas").update({ descripcion: texto }).match({ oportunidad_id: id, quien: yo });
+  if (error) { alertaEn(id, "No se guardó: " + error.message); return; }
+  previa.descripcion = texto;
+  input.classList.add("guardado"); setTimeout(() => input.classList.remove("guardado"), 1500);
+}
+function alertaEn(id, t) {
+  const li = document.querySelector(`li[data-id="${CSS.escape(id)}"] .acc`);
+  if (li) { const s = document.createElement("span"); s.className = "urg"; s.textContent = t; li.append(s); }
+}
+
+async function detalle(det, id) {
+  const { data, error } = await sb.from("cotizaciones").select("estimacion,desglose,creado").eq("oportunidad_id", id).order("creado", { ascending: false }).limit(1);
+  if (error || !data.length) { det.textContent = "Sin cotización."; return; }
+  const e = data[0].estimacion || {}, g = data[0].desglose || {};
+  const dias = e.dias || {};
+  const reqs = (e.requisitos || []).map(r => `<li class="req"><span class="e ${esc(r.estado)}">${esc(String(r.estado).replace(/_/g, " "))}</span> · ${esc(r.requisito)}${r.quien ? ` <span class="otro">(${esc(r.quien)})</span>` : ""}</li>`).join("");
+  det.innerHTML = `<p><b>Encaje ${esc(e.encaje || "—")}${e.encaje_pct != null ? ` (${esc(e.encaje_pct)} %)` : " (aprox., cotización anterior al porcentaje)"}.</b> ${esc(e.razon_encaje || "")}</p>
+    <p>Días estimados: Nelson ${esc(dias.nelson ?? "—")}, Pablo ${esc(dias.pablo ?? "—")}, Diana ${esc(dias.diana ?? "—")}. Honorarios ${esc(cop(g.total_honorarios))}, tiquetes ${esc(cop(g.tiquetes))}, contingencia ${esc(cop(g.contingencia))}. Subtotal <b>${esc(cop(g.subtotal))}</b>.</p>
+    ${reqs ? `<p><b>Requisitos</b></p><ul>${reqs}</ul>` : ""}
+    ${(g.razones || []).length ? `<p><b>Semáforo:</b> ${esc(g.razones.join("; "))}</p>` : ""}
+    ${(g.alertas || []).length ? `<p class="otro">${esc(g.alertas.join(" · "))}</p>` : ""}`;
+}
+
+$("main").addEventListener("click", e => {
+  const li = e.target.closest("li.av"); if (!li) return;
+  const b = e.target.closest("button");
+  if (b?.dataset.a) marcar(li.dataset.id, b.dataset.a);
+  else if (b?.dataset.mot) marcar(li.dataset.id, "no_interesa", b.dataset.mot);
+});
+$("main").addEventListener("change", e => {
+  if (e.target.matches("[data-porque]")) guardarPorque(e.target, e.target.closest("li.av").dataset.id);
+});
+$("main").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches("[data-porque]")) e.target.blur();
+});
+$("main").addEventListener("toggle", e => {
+  const d = e.target; if (d.tagName !== "DETAILS" || !d.open || d.dataset.ok) return;
+  d.dataset.ok = 1; detalle(d.querySelector(".det"), d.closest("li").dataset.id);
+}, true);
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  vista = b.dataset.v; visibles = 60;
+  for (const x of $("tabs").children) x.setAttribute("aria-pressed", x === b);
+  pintar();
+});
+for (const id of ["fSem", "fFuente", "fPerfil", "fOrden"]) $(id).onchange = () => { visibles = 60; pintar(); };
+$("fTexto").oninput = () => { visibles = 60; pintar(); };
+// Si la pestaña queda abierta después de medianoche, pide el código de nuevo.
+setInterval(() => { if (yo && diaGuardado() !== hoyTxt()) location.reload(); }, 60000);
+iniciar();
+}
+</script>
+</body>
+</html>
