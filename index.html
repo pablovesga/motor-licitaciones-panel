@@ -155,7 +155,7 @@ function pantallaLogin() {
     e.preventDefault();
     correo = $("correo").value.trim().toLowerCase();
     msg("Enviando…", true);
-    const { error } = await sb.auth.signInWithOtp({ email: correo });
+    const { error } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) return msg("No se pudo enviar: " + error.message);
     msg(`Código enviado a ${correo}. Puede tardar un minuto; revisa también spam.`, true);
     $("fc").hidden = false; $("codigo").focus();
