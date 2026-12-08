@@ -101,6 +101,10 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
 const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
 const CLAVE = "sb_publishable_pR4z2PgoEMYXVqmUDHD-Hw_qmNox8Qp"; // pública por diseño; el RLS protege los datos
 // Entrar con el enlace del correo cuenta igual que con el código (lo leemos antes de que supabase-js limpie la URL).
+// A dónde vuelve el enlace del correo: en GitHub Pages, siempre la dirección exacta del panel (con «/» final y sin
+// index.html), que es la registrada en Supabase; si no coincide, Supabase manda a la raíz de github.io (404).
+const PANEL_URL = "https://pablovesga.github.io/motor-licitaciones-panel/";
+const volverA = () => location.hostname.endsWith("github.io") ? PANEL_URL : location.origin + location.pathname;
 const llegoPorEnlace = /access_token=|[?&]code=/.test(location.hash + location.search);
 const sb = supabase.createClient(URL_SB, CLAVE);
 const $ = id => document.getElementById(id);
@@ -155,7 +159,7 @@ function pantallaLogin() {
     e.preventDefault();
     correo = $("correo").value.trim().toLowerCase();
     msg("Enviando…", true);
-    const { error } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: location.origin + location.pathname } });
+    const { error } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: volverA() } });
     if (error) return msg("No se pudo enviar: " + error.message);
     msg(`Código enviado a ${correo}. Puede tardar un minuto; revisa también spam.`, true);
     $("fc").hidden = false; $("codigo").focus();
