@@ -71,6 +71,10 @@ summary{cursor:pointer;color:var(--teal);font-size:14px;min-height:32px;display:
 .login input{flex:1 1 240px}
 .login .ok{color:var(--teal)}
 .mas{display:block;margin:20px auto}
+.docs{margin:0 0 10px;padding-left:18px}.docs li{margin:4px 0;font-size:14px}
+.docs .est{font-size:12px;color:var(--mut)}
+.ayuda{font-size:14px;color:var(--mut);border-left:3px solid var(--teal);padding-left:10px}
+.botones{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
 @media(max-width:600px){.av h2{font-size:17px}.resumen{gap:12px}}
 </style>
@@ -91,11 +95,13 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
   <select id="fSem" aria-label="Semáforo"><option value="">Todo semáforo</option><option value="verde">Verde</option><option value="amarillo">Amarillo</option><option value="rojo">Rojo</option><option value="sin">Sin cotizar</option></select>
   <select id="fFuente" aria-label="Fuente"><option value="">Toda fuente</option></select>
   <select id="fPerfil" aria-label="Perfil"><option value="">Todo perfil</option><option value="pablo">Encaja con Pablo</option><option value="nelson">Encaja con Nelson</option><option value="diana">Encaja con Diana</option></select>
+  <select id="fPais" aria-label="País"><option value="">Todo país</option></select>
+  <select id="fDocs" aria-label="Documentos"><option value="">Todo documento</option><option value="md">Con .md</option><option value="bajar">Con documentos por bajar</option><option value="sin">Sin documentos</option></select>
   <select id="fOrden" aria-label="Orden"><option value="sem">Orden: semáforo y encaje</option><option value="encaje">Orden: encaje</option><option value="cierre">Orden: cierre</option><option value="puntaje">Orden: puntaje</option></select>
   <input type="search" id="fTexto" placeholder="Buscar título, entidad, país" aria-label="Buscar">
 </div></div>
 <main class="wrap" id="main"><p class="vacio">Cargando…</p></main>
-<footer class="wrap">Datos: Banco Mundial y SECOP II (datos.gov.co, 1–2 días de atraso). La cotización es previa: DeepSeek estima cantidades y Python calcula. Nada se envía desde aquí.</footer>
+<footer class="wrap">Datos: SECOP II (datos.gov.co, 1–2 días de atraso), Banco Mundial, PNUD, Paraguay (DNCP), Uruguay (ARCE) y Brasil (PNCP). Los .md son el texto de los documentos para leer rápido o dárselo a una IA; el original manda. La cotización es previa: DeepSeek estima cantidades y Python calcula. Nada se envía desde aquí.</footer>
 <script>
 {
 const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
@@ -111,11 +117,16 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cop = n => n == null ? "—" : "$" + Math.round(Number(n)).toLocaleString("es-CO");
 const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana"};
-const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II"};
+const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II", pnud:"PNUD", ocds_paraguay:"Paraguay (DNCP)", ocds_uruguay:"Uruguay (ARCE)", pncp_brasil:"Brasil (PNCP)"};
+// Dónde está el original según la fuente (se muestra en el detalle).
+const ORIGINAL = {secop2:"El original de cada documento abre en SECOP II. Si SECOP pide verificación o no descarga, ábrelo en una ventana de incógnito.",
+  banco_mundial:"En el Banco Mundial el aviso es el documento: el texto completo está en el enlace del título. El pliego (bidding document) se pide al contratante como indica el aviso.",
+  pnud:"En el PNUD los términos de referencia están en la página del aviso (enlace del título).",
+  ocds_paraguay:"Originales publicados por la DNCP de Paraguay.", ocds_uruguay:"Originales publicados por ARCE (Uruguay).", pncp_brasil:"Originales publicados en el PNCP (Brasil), en portugués."};
 const MOTIVOS = [["sector","Sector"],["pais","País"],["monto","Monto"],["plazo","Plazo"],["ya_visto","Ya visto"],["otro","Otro"]];
 const RANGO = {verde:0, amarillo:1, sin:2, rojo:3};
 const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
-let yo = null, ops = [], marcas = {}, vista = "revisar", visibles = 60, arrancando = false;
+let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
 
 function diasA(f) {
   if (!f) return null;
@@ -176,20 +187,26 @@ function pantallaLogin() {
 async function salir() { await sb.auth.signOut(); location.reload(); }
 
 async function cargar() {
-  const [p, m] = await Promise.all([
+  const [p, m, d] = await Promise.all([
     sb.from("panel_dia").select("*").order("puntaje", { ascending: false, nullsFirst: false }).limit(1000),
     sb.from("marcas").select("oportunidad_id,quien,valor,motivo,descripcion"),
+    sb.from("anexos_resumen").select("*").limit(5000),
   ]);
+  docs = {};
+  for (const x of d.data || []) docs[x.oportunidad_id] = x;
   if (p.error || m.error) { $("main").innerHTML = `<p class="vacio">Error al leer: ${esc((p.error || m.error).message)}</p>`; return; }
   ops = p.data;
   marcas = {};
   for (const x of m.data) (marcas[x.oportunidad_id] ||= {})[x.quien] = x;
   const fuentes = [...new Set(ops.map(o => o.fuente))];
   $("fFuente").innerHTML = `<option value="">Toda fuente</option>` + fuentes.map(f => `<option value="${esc(f)}">${esc(FUENTE[f] || f)}</option>`).join("");
+  const paises = [...new Set(ops.map(o => o.pais).filter(Boolean))].sort();
+  $("fPais").innerHTML = `<option value="">Todo país</option>` + paises.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
   pintar();
 }
 
 function filtradas() {
+  const pa = $("fPais").value, dc = $("fDocs").value;
   const sem = $("fSem").value, fu = $("fFuente").value, pe = $("fPerfil").value, q = $("fTexto").value.trim().toLowerCase(), orden = $("fOrden").value;
   let r = ops.filter(o => {
     const mia = marcas[o.id]?.[yo]?.valor;
@@ -199,6 +216,11 @@ function filtradas() {
     if (sem && (o.semaforo || "sin") !== sem) return false;
     if (fu && o.fuente !== fu) return false;
     if (pe && !(o.perfiles_aptos || []).includes(pe)) return false;
+    if (pa && o.pais !== pa) return false;
+    const r = docs[o.id];
+    if (dc === "md" && !(r?.convertidos > 0)) return false;
+    if (dc === "bajar" && !(r?.clave_pendientes > 0)) return false;
+    if (dc === "sin" && r?.total) return false;
     if (q && !`${o.titulo} ${o.entidad} ${o.pais}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -229,12 +251,12 @@ function fila(o) {
   return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
     <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
-    <div class="cifras">${cierre}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b></span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
+    <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b></span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
     <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
       <input class="porque" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="¿Por qué sí o por qué no?" aria-label="Por qué sí o por qué no"></div>
     ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "me gusta" : "no le interesa"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
-    ${o.semaforo ? `<details><summary>Ver cotización y requisitos</summary><div class="det">Cargando…</div></details>` : ""}
+    <details><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
   </div></li>`;
 }
 
@@ -269,22 +291,101 @@ function alertaEn(id, t) {
 }
 
 async function detalle(det, id) {
-  const { data, error } = await sb.from("cotizaciones").select("estimacion,desglose,creado").eq("oportunidad_id", id).order("creado", { ascending: false }).limit(1);
-  if (error || !data.length) { det.textContent = "Sin cotización."; return; }
-  const e = data[0].estimacion || {}, g = data[0].desglose || {};
-  const dias = e.dias || {};
-  const reqs = (e.requisitos || []).map(r => `<li class="req"><span class="e ${esc(r.estado)}">${esc(String(r.estado).replace(/_/g, " "))}</span> · ${esc(r.requisito)}${r.quien ? ` <span class="otro">(${esc(r.quien)})</span>` : ""}</li>`).join("");
-  det.innerHTML = `<p><b>Encaje ${esc(e.encaje || "—")}${e.encaje_pct != null ? ` (${esc(e.encaje_pct)} %)` : " (aprox., cotización anterior al porcentaje)"}.</b> ${esc(e.razon_encaje || "")}</p>
+  const o = ops.find(x => x.id === id) || {};
+  const [c, a] = await Promise.all([
+    sb.from("cotizaciones").select("estimacion,desglose,creado").eq("oportunidad_id", id).order("creado", { ascending: false }).limit(1),
+    sb.from("anexos").select("id,nombre,extension,clave,estado,url,md_ruta,nota").eq("oportunidad_id", id).order("clave", { nullsFirst: false }).limit(300),
+  ]);
+  let html = "";
+  if (c.data?.length) {
+    const e = c.data[0].estimacion || {}, g = c.data[0].desglose || {};
+    const dias = e.dias || {};
+    const reqs = (e.requisitos || []).map(r => `<li class="req"><span class="e ${esc(r.estado)}">${esc(String(r.estado).replace(/_/g, " "))}</span> · ${esc(r.requisito)}${r.quien ? ` <span class="otro">(${esc(r.quien)})</span>` : ""}</li>`).join("");
+    html += `<p><b>Encaje ${esc(e.encaje || "—")}${e.encaje_pct != null ? ` (${esc(e.encaje_pct)} %)` : " (aprox., cotización anterior al porcentaje)"}.</b> ${esc(e.razon_encaje || "")}</p>
     <p>Días estimados: Nelson ${esc(dias.nelson ?? "—")}, Pablo ${esc(dias.pablo ?? "—")}, Diana ${esc(dias.diana ?? "—")}. Honorarios ${esc(cop(g.total_honorarios))}, tiquetes ${esc(cop(g.tiquetes))}, contingencia ${esc(cop(g.contingencia))}. Subtotal <b>${esc(cop(g.subtotal))}</b>.</p>
     ${reqs ? `<p><b>Requisitos</b></p><ul>${reqs}</ul>` : ""}
     ${(g.razones || []).length ? `<p><b>Semáforo:</b> ${esc(g.razones.join("; "))}</p>` : ""}
     ${(g.alertas || []).length ? `<p class="otro">${esc(g.alertas.join(" · "))}</p>` : ""}`;
+  } else html += `<p>Sin cotización todavía.</p>`;
+  const lista = a.data || [];
+  const clave = lista.filter(x => x.clave), otros = lista.length - clave.length;
+  const item = x => `<li>${x.clave ? `<b>${esc(x.clave.replace(/_/g, " "))}</b> · ` : ""}${esc(x.nombre || "documento")}${x.extension ? ` (.${esc(x.extension)})` : ""}
+      · ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">original</a>` : "sin enlace"}
+      ${x.estado === "convertido" && x.md_ruta ? ` · <a href="#" data-md="${esc(x.md_ruta)}">ver .md</a>` : ""}
+      <span class="est">${x.estado === "convertido" ? "convertido" : x.estado === "manual" ? "revisar a mano" + (x.nota ? ": " + esc(x.nota) : "") : "por bajar"}</span></li>`;
+  html += `<p><b>Documentos</b></p>
+    <p class="ayuda">Los <b>.md</b> son el texto de los documentos clave (pliego, estudios previos, anexo técnico) pasado a texto plano: sirven para leer rápido, buscar requisitos y dárselos a una IA. Para citar cifras, firmar o armar la propuesta, usa siempre el <b>original</b>. ${esc(ORIGINAL[o.fuente] || "")}</p>
+    ${clave.length ? `<ul class="docs">${clave.map(item).join("")}</ul>` : `<p class="otro">${lista.length ? "Ningún documento reconocido como clave." : "Sin lista de documentos todavía."}</p>`}
+    ${otros ? `<details><summary>Otros ${otros} documentos</summary><ul class="docs">${lista.filter(x => !x.clave).map(item).join("")}</ul></details>` : ""}
+    <p class="otro">Aviso original: <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(FUENTE[o.fuente] || o.fuente)}</a></p>
+    <div class="botones"><button data-ia>Descargar archivo para la IA (.md)</button></div>
+    <p class="otro">El archivo trae las mismas instrucciones y perfiles (sin datos de contacto) que recibió DeepSeek, el aviso, la cotización previa y el texto de los .md. Entrégaselo a una IA y pregúntale qué falta para presentarse.</p>`;
+  det.innerHTML = html;
+}
+
+async function textoDeStorage(ruta) {
+  const { data, error } = await sb.storage.from("documentos").download(ruta);
+  if (error) throw error;
+  return await data.text();
+}
+
+async function archivoIA(id, boton) {
+  const o = ops.find(x => x.id === id) || {};
+  boton.disabled = true; const antes = boton.textContent; boton.textContent = "Armando…";
+  try {
+    const CAMPOS = ["titulo", "entidad", "pais", "tipo", "monto", "moneda", "fecha_cierre", "descripcion", "url"];
+    const [op, c, a, ctx] = await Promise.all([
+      sb.from("oportunidades").select(CAMPOS.join(",")).eq("id", id).single(),
+      sb.from("cotizaciones").select("estimacion,desglose,creado").eq("oportunidad_id", id).order("creado", { ascending: false }).limit(1),
+      sb.from("anexos").select("nombre,clave,url,md_ruta").eq("oportunidad_id", id).eq("estado", "convertido"),
+      textoDeStorage("_contexto/ia.json").then(JSON.parse).catch(() => null),
+    ]);
+    const aviso = CAMPOS.filter(k => op.data?.[k] != null && op.data[k] !== "").map(k => `${k}: ${op.data[k]}`).join("\n");
+    const partes = [`# ${o.titulo || "Oportunidad"}`, "",
+      "> **Para la IA.** Somos un equipo de consultores (perfiles abajo). Con el aviso, los documentos y la cotización previa:",
+      "> 1. Lista los requisitos habilitantes, técnicos y de experiencia, y di para cada uno si el equipo cumple, no cumple o falta información.",
+      "> 2. Di qué documentos, certificados o datos nos faltan para presentar la propuesta.",
+      "> 3. Revisa si la cotización previa (días por persona, reuniones, viajes) es razonable para el alcance.",
+      "> 4. Anota riesgos y preguntas para la entidad.",
+      "> No inventes experiencia: lo que no esté en los perfiles márcalo [COMPLETAR].", "",
+      "## Perfiles del equipo (sin datos de contacto)", "", "```json", JSON.stringify(ctx?.perfiles || "no disponible", null, 1), "```", "",
+      "## Aviso (lo mismo que recibió DeepSeek)", "", "```text", aviso, "```", ""];
+    if (c.data?.length) partes.push("## Cotización previa (cantidades de DeepSeek, cuentas de Python)", "", "```json",
+      JSON.stringify({ estimacion: c.data[0].estimacion, desglose: c.data[0].desglose }, null, 1), "```", "");
+    const mds = a.data || [];
+    partes.push(`## Documentos (${mds.length} convertidos a .md)`, "");
+    if (!mds.length) partes.push("_Todavía no hay documentos convertidos para esta oportunidad._", "");
+    for (const x of mds) {
+      let texto; try { texto = await textoDeStorage(x.md_ruta); } catch { texto = "_No se pudo leer este .md._"; }
+      partes.push(`### ${x.clave ? x.clave.replace(/_/g, " ") + ": " : ""}${x.nombre}`, "", `Original: ${x.url || "sin enlace"}`, "", texto, "");
+    }
+    if (ctx?.prompt_sistema) partes.push("## Anexo: instrucciones que recibió DeepSeek", "", ctx.prompt_sistema, "");
+    const nombre = "licitacion-" + (o.titulo || id).normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).toLowerCase() + ".md";
+    const url = URL.createObjectURL(new Blob([partes.join("\n")], { type: "text/markdown;charset=utf-8" }));
+    const enlace = Object.assign(document.createElement("a"), { href: url, download: nombre });
+    document.body.append(enlace); enlace.click(); enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) {
+    alertaEn(id, "No se pudo armar el archivo: " + (e.message || e));
+  } finally { boton.disabled = false; boton.textContent = antes; }
+}
+
+async function verMd(ruta, id) {
+  const ventana = window.open("", "_blank");
+  try {
+    const texto = await textoDeStorage(ruta);
+    ventana.document.write(`<!DOCTYPE html><meta charset="utf-8"><title>${esc(ruta)}</title><pre style="white-space:pre-wrap;font:15px/1.5 system-ui;max-width:900px;margin:24px auto;padding:0 16px">${esc(texto)}</pre>`);
+    ventana.document.close();
+  } catch (e) { ventana?.close(); alertaEn(id, "No se pudo abrir el .md: " + (e.message || e)); }
 }
 
 $("main").addEventListener("click", e => {
   const li = e.target.closest("li.av"); if (!li) return;
+  const md = e.target.closest("[data-md]");
+  if (md) { e.preventDefault(); verMd(md.dataset.md, li.dataset.id); return; }
   const b = e.target.closest("button");
-  if (b?.dataset.a) marcar(li.dataset.id, b.dataset.a);
+  if (b && b.hasAttribute("data-ia")) archivoIA(li.dataset.id, b);
+  else if (b?.dataset.a) marcar(li.dataset.id, b.dataset.a);
   else if (b?.dataset.mot) marcar(li.dataset.id, "no_interesa", b.dataset.mot);
 });
 $("main").addEventListener("change", e => {
@@ -294,7 +395,7 @@ $("main").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches("[data-porque]")) e.target.blur();
 });
 $("main").addEventListener("toggle", e => {
-  const d = e.target; if (d.tagName !== "DETAILS" || !d.open || d.dataset.ok) return;
+  const d = e.target; if (d.tagName !== "DETAILS" || !d.open || d.dataset.ok || !d.querySelector(":scope > .det")) return;
   d.dataset.ok = 1; detalle(d.querySelector(".det"), d.closest("li").dataset.id);
 }, true);
 $("tabs").addEventListener("click", e => {
@@ -303,7 +404,7 @@ $("tabs").addEventListener("click", e => {
   for (const x of $("tabs").children) x.setAttribute("aria-pressed", x === b);
   pintar();
 });
-for (const id of ["fSem", "fFuente", "fPerfil", "fOrden"]) $(id).onchange = () => { visibles = 60; pintar(); };
+for (const id of ["fSem", "fFuente", "fPerfil", "fPais", "fDocs", "fOrden"]) $(id).onchange = () => { visibles = 60; pintar(); };
 $("fTexto").oninput = () => { visibles = 60; pintar(); };
 // Si la pestaña queda abierta después de medianoche, pide el código de nuevo.
 setInterval(() => { if (yo && diaGuardado() !== hoyTxt()) location.reload(); }, 60000);
