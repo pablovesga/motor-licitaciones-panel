@@ -66,6 +66,15 @@ summary{cursor:pointer;color:var(--teal);font-size:14px;min-height:32px;display:
 .det ul{margin:0 0 10px;padding-left:18px}
 .req{font-size:14px}.req .e{font-weight:600;white-space:nowrap}
 .e.cumple{color:var(--verde)}.e.no_cumple{color:var(--rojo)}.e.subsanable,.e.no_se_sabe{color:var(--amarillo)}
+.e.alta{color:var(--rojo)}.e.media{color:var(--amarillo)}.e.baja{color:var(--verde)}
+.tabla{overflow-x:auto;margin:0 0 12px}
+.tabla table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.4}
+.tabla th,.tabla td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--rule)}
+.tabla th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+.tabla td:first-child{font-weight:600}
+.tabla .cita{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.ficha{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:14px;margin:0 0 12px}
+.ficha dt{color:var(--mut)}.ficha dd{margin:0}
 .vacio,.login{padding:48px 0;color:var(--mut)}
 .login form{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;max-width:520px}
 .login input{flex:1 1 240px}
@@ -300,10 +309,17 @@ async function detalle(det, id) {
   if (c.data?.length) {
     const e = c.data[0].estimacion || {}, g = c.data[0].desglose || {};
     const dias = e.dias || {};
-    const reqs = (e.requisitos || []).map(r => `<li class="req"><span class="e ${esc(r.estado)}">${esc(String(r.estado).replace(/_/g, " "))}</span> · ${esc(r.requisito)}${r.quien ? ` <span class="otro">(${esc(r.quien)})</span>` : ""}</li>`).join("");
+    const reqs = tablaRequisitos(e.requisitos || []);
+    const falta = tablaFalta(listaFalta(e, g));
+    const ficha = Object.entries(g.ficha || {}).filter(([k]) => FICHA[k]).map(([k, v]) => `<dt>${esc(FICHA[k])}</dt><dd>${esc(k === "monto" ? cop(v) : v)}</dd>`).join("");
     html += `<p><b>Encaje ${esc(e.encaje || "—")}${e.encaje_pct != null ? ` (${esc(e.encaje_pct)} %)` : " (aprox., cotización anterior al porcentaje)"}.</b> ${esc(e.razon_encaje || "")}</p>
     <p>Días estimados: Nelson ${esc(dias.nelson ?? "—")}, Pablo ${esc(dias.pablo ?? "—")}, Diana ${esc(dias.diana ?? "—")}. Honorarios ${esc(cop(g.total_honorarios))}, tiquetes ${esc(cop(g.tiquetes))}, contingencia ${esc(cop(g.contingencia))}. Subtotal <b>${esc(cop(g.subtotal))}</b>.</p>
-    ${reqs ? `<p><b>Requisitos</b></p><ul>${reqs}</ul>` : ""}
+    ${ficha ? `<p><b>Ficha del proceso</b></p><dl class="ficha">${ficha}</dl>` : ""}
+    <p><b>Requisitos: qué piden y cómo está el equipo</b></p>
+    ${reqs || `<p class="otro">La cotización no encontró requisitos en el aviso: hace falta el pliego (bájalo con <code>secop_descargas.py</code> o desde el original) y volver a cotizar.</p>`}
+    <p><b>Qué nos falta</b> <span class="otro">(de lo más complejo a lo más sencillo)</span></p>
+    ${falta || `<p class="otro">Nada pendiente según la cotización.</p>`}
+    ${(g.documentos_leidos || []).length ? `<p class="otro">Cotización hecha leyendo: ${esc(g.documentos_leidos.join(", "))}.</p>` : `<p class="otro">Cotización hecha solo con el aviso (sin documentos).</p>`}
     ${(g.razones || []).length ? `<p><b>Semáforo:</b> ${esc(g.razones.join("; "))}</p>` : ""}
     ${(g.alertas || []).length ? `<p class="otro">${esc(g.alertas.join(" · "))}</p>` : ""}`;
   } else html += `<p>Sin cotización todavía.</p>`;
@@ -321,6 +337,53 @@ async function detalle(det, id) {
     <div class="botones"><button data-ia>Descargar archivo para la IA (.md)</button></div>
     <p class="otro">El archivo trae las mismas instrucciones y perfiles (sin datos de contacto) que recibió DeepSeek, el aviso, la cotización previa y el texto de los .md. Entrégaselo a una IA y pregúntale qué falta para presentarse.</p>`;
   det.innerHTML = html;
+}
+
+const FICHA = { modalidad: "Modalidad", tipo_contrato: "Tipo de contrato", duracion: "Duración", estado: "Estado o fase",
+  monto: "Presupuesto", invitados: "Proveedores invitados", manifestaron: "Manifestaron interés", ofertas: "Ofertas recibidas",
+  categoria: "UNSPSC principal" };
+const ESTADO = { cumple: "Cumple", no_cumple: "No cumple", subsanable: "Subsanable", no_se_sabe: "Por confirmar" };
+const RANGO_REQ = { no_cumple: 0, no_se_sabe: 1, subsanable: 2, cumple: 3 };
+const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", equipo: "Equipo / empresa" };
+
+function tablaRequisitos(reqs) {
+  if (!reqs.length) return "";
+  const filas = [...reqs].sort((a, b) => (RANGO_REQ[a.estado] ?? 1) - (RANGO_REQ[b.estado] ?? 1)).map(r => `<tr>
+    <td>${esc(r.requisito || "—")}</td>
+    <td>${esc(r.exige || "")}${r.cita && r.cita !== r.exige ? `<span class="cita">«${esc(r.cita)}»</span>` : ""}</td>
+    <td>${esc(QUIEN[r.quien] || r.quien || "")}</td>
+    <td><span class="e ${esc(r.estado)}">${esc(ESTADO[r.estado] || r.estado || "")}</span>${r.comentario ? `. ${esc(r.comentario)}` : ""}</td></tr>`).join("");
+  return `<div class="tabla"><table><thead><tr><th>Requisito</th><th>Qué exige</th><th>Quién</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+}
+
+// Lo que falta: lo que diga DeepSeek (campo "falta", desde el 8 dic 2026) o, en cotizaciones anteriores,
+// lo que se deduce de los requisitos y de las razones del semáforo.
+function listaFalta(e, g) {
+  if ((e.falta || []).length) return e.falta.map(f => ({ que: f.que, como: f.como, dif: f.dificultad || "media" }));
+  const lista = [];
+  for (const r of e.requisitos || []) {
+    if (r.estado === "no_cumple") lista.push({ que: r.requisito, como: r.comentario || "Socio en unión temporal o descartar", dif: "alta" });
+    else if (r.estado === "no_se_sabe") lista.push({ que: r.requisito, como: r.comentario || (r.quien === "equipo" ? "Completar el dato de la empresa (RUP, indicadores, experiencia)" : "Confirmar con el pliego"), dif: r.quien === "equipo" ? "media" : "baja" });
+    else if (r.estado === "subsanable") lista.push({ que: r.requisito, como: r.comentario || "Subsanar antes del cierre", dif: "baja" });
+  }
+  for (const t of g.razones || []) {
+    if (/no se cumplen|no cubre/.test(t)) continue;  // ya están arriba o son de presupuesto
+    const dif = /socio|veces nuestro precio|tope sin socio|Tipo de contrato|Modalidad|Invitación cerrada/.test(t) ? "alta"
+      : /margen|invitados/.test(t) ? "media" : "baja";
+    const que = t.split(":")[0];
+    const como = t.includes(":") ? t.slice(t.indexOf(":") + 1).trim() : "";
+    lista.push({ que, como: /falta el pliego/.test(t) ? "Bajar el pliego (secop_descargas.py o el original) y recotizar" : como, dif });
+  }
+  for (const a of g.alertas || []) if (/tarifa/i.test(a)) lista.push({ que: a.split(":")[0], como: "Definirla en config/tarifas.yaml", dif: "baja" });
+  return lista;
+}
+
+function tablaFalta(lista) {
+  if (!lista.length) return "";
+  const R = { alta: 0, media: 1, baja: 2 }, N = { alta: "Alta", media: "Media", baja: "Baja" };
+  const filas = [...lista].sort((a, b) => (R[a.dif] ?? 1) - (R[b.dif] ?? 1)).map(f => `<tr>
+    <td>${esc(f.que || "")}</td><td>${esc(f.como || "")}</td><td><span class="e ${esc(f.dif)}">${esc(N[f.dif] || f.dif)}</span></td></tr>`).join("");
+  return `<div class="tabla"><table><thead><tr><th>Qué falta</th><th>Cómo se resolvería</th><th>Dificultad</th></tr></thead><tbody>${filas}</tbody></table></div>`;
 }
 
 async function textoDeStorage(ruta) {
@@ -343,13 +406,23 @@ async function archivoIA(id, boton) {
     const aviso = CAMPOS.filter(k => op.data?.[k] != null && op.data[k] !== "").map(k => `${k}: ${op.data[k]}`).join("\n");
     const partes = [`# ${o.titulo || "Oportunidad"}`, "",
       "> **Para la IA.** Somos un equipo de consultores (perfiles abajo). Con el aviso, los documentos y la cotización previa:",
-      "> 1. Lista los requisitos habilitantes, técnicos y de experiencia, y di para cada uno si el equipo cumple, no cumple o falta información.",
-      "> 2. Di qué documentos, certificados o datos nos faltan para presentar la propuesta.",
-      "> 3. Revisa si la cotización previa (días por persona, reuniones, viajes) es razonable para el alcance.",
-      "> 4. Anota riesgos y preguntas para la entidad.",
+      "> 1. Haz una tabla **Requisito | Qué exige | Estado**: todos los requisitos habilitantes (jurídicos, financieros, de experiencia de la empresa, personal mínimo, registros) y técnicos, con las cifras del pliego; en Estado di si el equipo cumple, no cumple o falta información, con una frase de por qué.",
+      "> 2. Haz una tabla **Qué nos falta | Cómo se resolvería | Dificultad**, ordenada de lo más complejo a lo más sencillo (alta = solo con un socio; media = gestión o contratación; baja = un dato, documento o pregunta).",
+      "> 3. Revisa si la cotización previa (días por persona, reuniones, viajes) es razonable para el alcance y el plazo de la ficha.",
+      "> 4. Anota fechas clave, riesgos y preguntas para la entidad (observaciones).",
+      "> Quien se presenta es una empresa o unión temporal: los datos de empresa (RUP, indicadores, contratos certificables) que no estén aquí van como [COMPLETAR].",
       "> No inventes experiencia: lo que no esté en los perfiles márcalo [COMPLETAR].", "",
       "## Perfiles del equipo (sin datos de contacto)", "", "```json", JSON.stringify(ctx?.perfiles || "no disponible", null, 1), "```", "",
       "## Aviso (lo mismo que recibió DeepSeek)", "", "```text", aviso, "```", ""];
+    const g0 = c.data?.[0]?.desglose || {}, e0 = c.data?.[0]?.estimacion || {};
+    const celda = t => String(t ?? "").replace(/\|/g, "/").replace(/\n/g, " ");
+    const fichaMd = Object.entries(g0.ficha || {}).filter(([k]) => FICHA[k]).map(([k, v]) => `- ${FICHA[k]}: ${k === "monto" ? cop(v) : v}`);
+    if (fichaMd.length) partes.push("## Ficha del proceso (datos estructurados de la fuente)", "", ...fichaMd, "");
+    if ((e0.requisitos || []).length) partes.push("## Requisitos según la cotización previa", "", "| Requisito | Qué exige | Quién | Estado |", "|---|---|---|---|",
+      ...e0.requisitos.map(r => `| ${celda(r.requisito)} | ${celda(r.exige || r.cita)} | ${celda(QUIEN[r.quien] || r.quien)} | ${celda(ESTADO[r.estado] || r.estado)}${r.comentario ? ". " + celda(r.comentario) : ""} |`), "");
+    const faltaMd = listaFalta(e0, g0).sort((a, b) => ({ alta: 0, media: 1, baja: 2 }[a.dif] ?? 1) - ({ alta: 0, media: 1, baja: 2 }[b.dif] ?? 1));
+    if (faltaMd.length) partes.push("## Qué nos falta según la cotización previa", "", "| Qué falta | Cómo se resolvería | Dificultad |", "|---|---|---|",
+      ...faltaMd.map(f => `| ${celda(f.que)} | ${celda(f.como)} | ${celda(f.dif)} |`), "");
     if (c.data?.length) partes.push("## Cotización previa (cantidades de DeepSeek, cuentas de Python)", "", "```json",
       JSON.stringify({ estimacion: c.data[0].estimacion, desglose: c.data[0].desglose }, null, 1), "```", "");
     const mds = a.data || [];
