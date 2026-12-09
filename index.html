@@ -110,7 +110,7 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
   <input type="search" id="fTexto" placeholder="Buscar título, entidad, país" aria-label="Buscar">
 </div></div>
 <main class="wrap" id="main"><p class="vacio">Cargando…</p></main>
-<footer class="wrap">Datos: SECOP II (datos.gov.co, 1–2 días de atraso), Banco Mundial, PNUD, Paraguay (DNCP), Uruguay (ARCE) y Brasil (PNCP). Los .md son el texto de los documentos para leer rápido o dárselo a una IA; el original manda. La cotización es previa: DeepSeek estima cantidades y Python calcula. Nada se envía desde aquí.</footer>
+<footer class="wrap">Datos: SECOP II (datos.gov.co, 1–2 días de atraso), Banco Mundial, PNUD, BID, UNGM (agencias ONU), Paraguay (DNCP), Uruguay (ARCE), Brasil (PNCP) y Rep. Dominicana (DGCP). Los .md son el texto de los documentos para leer rápido o dárselo a una IA; el original manda. La cotización es previa: DeepSeek estima cantidades y Python calcula. Nada se envía desde aquí.</footer>
 <script>
 {
 const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
@@ -126,7 +126,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cop = n => n == null ? "—" : "$" + Math.round(Number(n)).toLocaleString("es-CO");
 const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana"};
-const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II", pnud:"PNUD", ocds_paraguay:"Paraguay (DNCP)", ocds_uruguay:"Uruguay (ARCE)", pncp_brasil:"Brasil (PNCP)"};
+const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II", pnud:"PNUD", ocds_paraguay:"Paraguay (DNCP)", ocds_uruguay:"Uruguay (ARCE)", pncp_brasil:"Brasil (PNCP)", bid:"BID", ungm:"UNGM (ONU)", dgcp_rd:"Rep. Dominicana (DGCP)"};
 // Dónde está el original según la fuente (se muestra en el detalle).
 const ORIGINAL = {secop2:"El original de cada documento abre en SECOP II. Si SECOP pide verificación o no descarga, ábrelo en una ventana de incógnito.",
   banco_mundial:"En el Banco Mundial el aviso es el documento: el texto completo está en el enlace del título. El pliego (bidding document) se pide al contratante como indica el aviso.",
