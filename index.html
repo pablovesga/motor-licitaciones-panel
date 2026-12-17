@@ -102,6 +102,7 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
     <button data-v="gusta" aria-pressed="false">Me gustan</button>
     <button data-v="descarte" aria-pressed="false">Descartadas</button>
     <button data-v="todas" aria-pressed="false">Todas</button>
+    <button data-v="equipo" aria-pressed="false">Marcas del equipo</button>
   </div>
   <select id="fSem" aria-label="Semáforo"><option value="">Todo semáforo</option><option value="verde">Verde</option><option value="amarillo">Amarillo</option><option value="rojo">Rojo</option><option value="sin">Sin cotizar</option></select>
   <select id="fFuente" aria-label="Fuente"><option value="">Toda fuente</option></select>
@@ -245,6 +246,7 @@ function pintar() {
   const pendientes = ops.filter(o => !marcas[o.id]?.[yo]).length;
   $("resumen").innerHTML = `<span><b>${ops.length}</b>abiertas</span><span><b>${pendientes}</b>por revisar</span>
     <span><b>${cuenta("verde")}</b>verdes</span><span><b>${cuenta("amarillo")}</b>amarillas</span><span><b>${cuenta("rojo")}</b>rojas</span><span><b>${cuenta("sin")}</b>sin cotizar</span>`;
+  if (vista === "equipo") return pintarEquipo();
   const r = filtradas();
   if (!r.length) { $("main").innerHTML = `<p class="vacio">Nada en esta vista. ${vista === "revisar" ? "Ya revisaste todo." : ""}</p>`; return; }
   $("main").innerHTML = `<ol>${r.slice(0, visibles).map(fila).join("")}</ol>` + (r.length > visibles ? `<button class="mas" id="mas">Ver ${Math.min(60, r.length - visibles)} más de ${r.length - visibles}</button>` : "");
@@ -266,6 +268,47 @@ function fila(o) {
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
     <details><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
   </div></li>`;
+}
+
+// Marcas de todo el equipo, también de procesos ya cerrados (el resto del panel solo ve los abiertos).
+// Es la materia prima del aprendizaje: qué le gustó o no a cada quien y por qué.
+let equipoQuien = "", equipoValor = "";
+async function pintarEquipo() {
+  $("main").innerHTML = `<p class="vacio">Cargando marcas…</p>`;
+  const { data, error } = await sb.from("marcas")
+    .select("quien,valor,motivo,descripcion,creado,oportunidades(id,titulo,url,entidad,pais,fuente,fecha_cierre)")
+    .order("creado", { ascending: false }).limit(5000);
+  if (vista !== "equipo") return;
+  if (error) { $("main").innerHTML = `<p class="vacio">Error al leer las marcas: ${esc(error.message)}</p>`; return; }
+  const todas = data || [];
+  const lista = todas.filter(m => (!equipoQuien || m.quien === equipoQuien) && (!equipoValor || m.valor === equipoValor));
+  const cuenta = (q, v) => todas.filter(m => m.quien === q && m.valor === v).length;
+  const resumen = Object.keys(NOMBRE).map(q => `<li><b>${esc(NOMBRE[q])}</b>: ${cuenta(q, "me_gusta")} me gusta · ${cuenta(q, "no_interesa")} no le interesa</li>`).join("");
+  const mot = Object.fromEntries(MOTIVOS);
+  const filas = lista.map(m => { const o = m.oportunidades || {}, abierta = !o.fecha_cierre || new Date(o.fecha_cierre) > new Date();
+    return `<tr><td>${esc(fechaCorta(m.creado))}</td><td>${esc(NOMBRE[m.quien] || m.quien)}</td>
+      <td><span class="e ${m.valor === "me_gusta" ? "cumple" : "no_cumple"}">${m.valor === "me_gusta" ? "Me gusta" : "No me interesa"}</span></td>
+      <td>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo || "—")}</a>` : esc(o.titulo || "—")}<span class="cita">${esc(o.entidad || "")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente || "")} · ${abierta ? "abierta" : "cerrada"}</span></td>
+      <td>${esc(mot[m.motivo] || "")}${m.descripcion ? `${m.motivo ? ": " : ""}«${esc(m.descripcion)}»` : ""}</td></tr>`; }).join("");
+  $("main").innerHTML = `<div class="equipo">
+    <p>Todo lo que ha marcado cada uno, también en procesos ya cerrados. El motor aprende de estas marcas, sobre todo del <b>porqué</b>: escríbelo siempre que puedas.</p>
+    <ul class="docs">${resumen}</ul>
+    <div class="acc"><select id="eQuien" aria-label="Persona"><option value="">Todo el equipo</option>${Object.entries(NOMBRE).map(([k, v]) => `<option value="${k}"${equipoQuien === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+      <select id="eValor" aria-label="Marca"><option value="">Me gusta y no me interesa</option><option value="me_gusta"${equipoValor === "me_gusta" ? " selected" : ""}>Solo me gusta</option><option value="no_interesa"${equipoValor === "no_interesa" ? " selected" : ""}>Solo no me interesa</option></select>
+      <button id="eCsv"${lista.length ? "" : " disabled"}>Descargar (.csv)</button></div>
+    ${lista.length ? `<div class="tabla"><table><thead><tr><th>Fecha</th><th>Quién</th><th>Marca</th><th>Oportunidad</th><th>Por qué</th></tr></thead><tbody>${filas}</tbody></table></div>`
+                   : `<p class="vacio">Todavía no hay marcas${equipoQuien ? " de " + esc(NOMBRE[equipoQuien]) : ""}.</p>`}</div>`;
+  $("eQuien").onchange = e => { equipoQuien = e.target.value; pintarEquipo(); };
+  $("eValor").onchange = e => { equipoValor = e.target.value; pintarEquipo(); };
+  $("eCsv").onclick = () => {
+    const c = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = ["fecha,quien,marca,motivo,porque,titulo,entidad,pais,fuente,enlace",
+      ...lista.map(m => { const o = m.oportunidades || {};
+        return [m.creado?.slice(0, 10), m.quien, m.valor, m.motivo, m.descripcion, o.titulo, o.entidad, o.pais, o.fuente, o.url].map(c).join(","); })].join("\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `marcas-${hoyTxt()}.csv` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 }
 
 async function marcar(id, valor, motivo) {
