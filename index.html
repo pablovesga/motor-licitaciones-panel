@@ -73,6 +73,8 @@ summary{cursor:pointer;color:var(--teal);font-size:14px;min-height:32px;display:
 .tabla th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 .tabla td:first-child{font-weight:600}
 .tabla .cita{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.tabla tr.grupo th{color:var(--ink);text-transform:none;letter-spacing:0;font-size:13px;padding-top:14px}
+.tabla tr.esperado td{opacity:.75;font-style:italic}
 .ficha{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font-size:14px;margin:0 0 12px}
 .ficha dt{color:var(--mut)}.ficha dd{margin:0}
 .vacio,.login{padding:48px 0;color:var(--mut)}
@@ -106,7 +108,7 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
   <select id="fPerfil" aria-label="Perfil"><option value="">Todo perfil</option><option value="pablo">Encaja con Pablo</option><option value="nelson">Encaja con Nelson</option><option value="diana">Encaja con Diana</option></select>
   <select id="fPais" aria-label="País"><option value="">Todo país</option></select>
   <select id="fDocs" aria-label="Documentos"><option value="">Todo documento</option><option value="md">Con .md</option><option value="bajar">Con documentos por bajar</option><option value="sin">Sin documentos</option></select>
-  <select id="fOrden" aria-label="Orden"><option value="sem">Orden: semáforo y encaje</option><option value="encaje">Orden: encaje</option><option value="cierre">Orden: cierre</option><option value="puntaje">Orden: puntaje</option></select>
+  <select id="fOrden" aria-label="Orden"><option value="sem">Orden: semáforo y encaje</option><option value="encaje">Orden: encaje</option><option value="cierre">Orden: cierre</option><option value="puntaje">Orden: puntaje</option><option value="precio_desc">Orden: presupuesto, mayor a menor</option><option value="precio_asc">Orden: presupuesto, menor a mayor</option><option value="costo">Orden: nuestro costo estimado, menor a mayor</option></select>
   <input type="search" id="fTexto" placeholder="Buscar título, entidad, país" aria-label="Buscar">
 </div></div>
 <main class="wrap" id="main"><p class="vacio">Cargando…</p></main>
@@ -115,7 +117,7 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
 {
 const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
 const CLAVE = "sb_publishable_pR4z2PgoEMYXVqmUDHD-Hw_qmNox8Qp"; // pública por diseño; el RLS protege los datos
-// Entrar con el enlace del correo cuenta igual que con el código (lo leemos antes de que supabase-js limpie la URL).
+// Se entra con el enlace del correo (lo detectamos antes de que supabase-js limpie la URL).
 // A dónde vuelve el enlace del correo: en GitHub Pages, siempre la dirección exacta del panel (con «/» final y sin
 // index.html), que es la registrada en Supabase; si no coincide, Supabase manda a la raíz de github.io (404).
 const PANEL_URL = "https://pablovesga.github.io/motor-licitaciones-panel/";
@@ -134,6 +136,10 @@ const ORIGINAL = {secop2:"El original de cada documento abre en SECOP II. Si SEC
   ocds_paraguay:"Originales publicados por la DNCP de Paraguay.", ocds_uruguay:"Originales publicados por ARCE (Uruguay).", pncp_brasil:"Originales publicados en el PNCP (Brasil), en portugués."};
 const MOTIVOS = [["sector","Sector"],["pais","País"],["monto","Monto"],["plazo","Plazo"],["ya_visto","Ya visto"],["otro","Otro"]];
 const RANGO = {verde:0, amarillo:1, sin:2, rojo:3};
+// Pesos colombianos por unidad, APROXIMADOS (dic 2026), solo para ordenar y comparar presupuestos de distintas monedas.
+// Actualizarlos de vez en cuando; para cotizar de verdad se usa la tasa del día.
+const A_COP = {COP:1, USD:4000, EUR:4400, GBP:5100, BRL:730, DOP:65, PYG:0.55, UYU:100, PEN:1100, MXN:220, CLP:4.3, ARS:4};
+const enCop = o => o.monto == null ? null : A_COP[(o.moneda || "COP").toUpperCase()] != null ? Number(o.monto) * A_COP[(o.moneda || "COP").toUpperCase()] : null;
 const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
 let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
 
@@ -145,7 +151,7 @@ function diasA(f) {
 }
 function fechaCorta(f) { return f ? new Date(f).toLocaleDateString("es-CO", {day:"numeric", month:"short"}) : "—"; }
 
-// La sesión vale solo el día en que se ingresó el código: al cambiar la fecha local se cierra.
+// La sesión vale solo el día en que se abrió el enlace: al cambiar la fecha local se cierra.
 const hoyTxt = () => new Date().toLocaleDateString("en-CA");
 const diaGuardado = () => { try { return localStorage.getItem("motor_dia"); } catch { return null; } };
 const guardarDia = () => { try { localStorage.setItem("motor_dia", hoyTxt()); } catch {} };
@@ -169,28 +175,17 @@ async function iniciar() {
 }
 
 function pantallaLogin() {
-  $("main").innerHTML = `<div class="login"><h2>Entrar</h2><p>Escribe tu correo y te llega un código. Con ese código entras por todo el día. Solo funciona para el equipo (Pablo, Nelson y Diana).</p>
-  <form id="fl"><input type="email" id="correo" required placeholder="tu@correo.com" autocomplete="email" aria-label="Correo"><button>Enviar código</button></form>
-  <form id="fc" hidden><input id="codigo" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" placeholder="Código del correo" aria-label="Código"><button>Entrar</button></form>
+  $("main").innerHTML = `<div class="login"><h2>Entrar</h2><p>Escribe tu correo y te llega un enlace. Ábrelo en este mismo navegador y entras por todo el día. Solo funciona para el equipo (Pablo, Nelson y Diana).</p>
+  <form id="fl"><input type="email" id="correo" required placeholder="tu@correo.com" autocomplete="email" aria-label="Correo"><button>Enviar enlace</button></form>
   <p id="msg"></p></div>`;
-  let correo = "";
   const msg = (t, ok) => { $("msg").className = ok ? "ok" : ""; $("msg").textContent = t; };
   $("fl").onsubmit = async e => {
     e.preventDefault();
-    correo = $("correo").value.trim().toLowerCase();
+    const correo = $("correo").value.trim().toLowerCase();
     msg("Enviando…", true);
     const { error } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: volverA() } });
     if (error) return msg("No se pudo enviar: " + error.message);
-    msg(`Código enviado a ${correo}. Puede tardar un minuto; revisa también spam.`, true);
-    $("fc").hidden = false; $("codigo").focus();
-  };
-  $("fc").onsubmit = async e => {
-    e.preventDefault();
-    msg("Verificando…", true);
-    const { error } = await sb.auth.verifyOtp({ email: correo, token: $("codigo").value.trim(), type: "email" });
-    if (error) return msg("Código inválido o vencido: " + error.message);
-    guardarDia();
-    iniciar();
+    msg(`Enlace enviado a ${correo}. Puede tardar un minuto; revisa también spam. Ábrelo en este navegador.`, true);
   };
 }
 async function salir() { await sb.auth.signOut(); location.reload(); }
@@ -234,7 +229,11 @@ function filtradas() {
     return true;
   });
   const cierre = o => o.fecha_cierre ? new Date(o.fecha_cierre).getTime() : Infinity;
+  const sinDato = (v, x) => v == null ? x : v;   // los que no tienen presupuesto o costo van al final
   r.sort(orden === "cierre" ? (a, b) => cierre(a) - cierre(b)
+       : orden === "precio_desc" ? (a, b) => sinDato(enCop(b), -1) - sinDato(enCop(a), -1)
+       : orden === "precio_asc" ? (a, b) => sinDato(enCop(a), Infinity) - sinDato(enCop(b), Infinity)
+       : orden === "costo" ? (a, b) => sinDato(a.subtotal, Infinity) - sinDato(b.subtotal, Infinity)
        : orden === "puntaje" ? (a, b) => (b.puntaje ?? -1) - (a.puntaje ?? -1)
        : orden === "encaje" ? (a, b) => (b.encaje_pct ?? -1) - (a.encaje_pct ?? -1) || (b.puntaje ?? -1) - (a.puntaje ?? -1)
        : (a, b) => RANGO[a.semaforo || "sin"] - RANGO[b.semaforo || "sin"] || (b.encaje_pct ?? -1) - (a.encaje_pct ?? -1) || (b.puntaje ?? -1) - (a.puntaje ?? -1));
@@ -260,7 +259,7 @@ function fila(o) {
   return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
     <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
-    <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b></span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
+    <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b>${o.monto && (o.moneda || "COP").toUpperCase() !== "COP" && enCop(o) != null ? ` (≈ ${esc(cop(enCop(o)))} COP)` : ""}</span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
     <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
       <input class="porque" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="¿Por qué sí o por qué no?" aria-label="Por qué sí o por qué no"></div>
     ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "me gusta" : "no le interesa"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
@@ -346,14 +345,31 @@ const ESTADO = { cumple: "Cumple", no_cumple: "No cumple", subsanable: "Subsanab
 const RANGO_REQ = { no_cumple: 0, no_se_sabe: 1, subsanable: 2, cumple: 3 };
 const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", equipo: "Equipo / empresa" };
 
+const CATEGORIA = { juridico: "Jurídicos", financiero: "Financieros", organizacional: "Organizacionales",
+  experiencia_firma: "Experiencia de la firma", personal: "Personal mínimo", tecnico: "Técnicos", garantia: "Garantías",
+  documento: "Documentos y forma de entrega", evaluacion: "Criterios de puntaje", otro: "Otros" };
+const ORDEN_CAT = Object.keys(CATEGORIA);
+
+// Tabla agrupada por categoría (desde el 17 dic 2026; las cotizaciones anteriores no traen categoría y van juntas).
+// Dentro de cada grupo: primero lo que no se cumple. Los «esperados» no están en el texto: son típicos de la modalidad.
 function tablaRequisitos(reqs) {
   if (!reqs.length) return "";
-  const filas = [...reqs].sort((a, b) => (RANGO_REQ[a.estado] ?? 1) - (RANGO_REQ[b.estado] ?? 1)).map(r => `<tr>
-    <td>${esc(r.requisito || "—")}</td>
+  const cat = r => CATEGORIA[r.categoria] ? r.categoria : (reqs.some(x => x.categoria) ? "otro" : "");
+  const orden = [...reqs].sort((a, b) => (ORDEN_CAT.indexOf(cat(a)) - ORDEN_CAT.indexOf(cat(b)))
+    || ((a.origen === "esperado") - (b.origen === "esperado")) || (RANGO_REQ[a.estado] ?? 1) - (RANGO_REQ[b.estado] ?? 1));
+  let previa = null, filas = "";
+  for (const r of orden) {
+    if (cat(r) && cat(r) !== previa) { previa = cat(r); filas += `<tr class="grupo"><th colspan="5">${esc(CATEGORIA[previa])}</th></tr>`; }
+    filas += `<tr${r.origen === "esperado" ? ' class="esperado"' : ""}>
+    <td>${esc(r.requisito || "—")}${r.origen === "esperado" ? `<span class="cita">típico de la modalidad, no está en el texto leído</span>` : ""}</td>
     <td>${esc(r.exige || "")}${r.cita && r.cita !== r.exige ? `<span class="cita">«${esc(r.cita)}»</span>` : ""}</td>
+    <td>${esc(r.donde || "—")}</td>
     <td>${esc(QUIEN[r.quien] || r.quien || "")}</td>
-    <td><span class="e ${esc(r.estado)}">${esc(ESTADO[r.estado] || r.estado || "")}</span>${r.comentario ? `. ${esc(r.comentario)}` : ""}</td></tr>`).join("");
-  return `<div class="tabla"><table><thead><tr><th>Requisito</th><th>Qué exige</th><th>Quién</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+    <td><span class="e ${esc(r.estado)}">${esc(ESTADO[r.estado] || r.estado || "")}</span>${r.comentario ? `. ${esc(r.comentario)}` : ""}</td></tr>`;
+  }
+  const n = s => reqs.filter(r => r.estado === s).length;
+  return `<p class="otro">${reqs.length} requisitos: ${n("cumple")} cumplen, ${n("no_cumple")} no cumplen, ${n("subsanable")} subsanables, ${n("no_se_sabe")} por confirmar.</p>
+  <div class="tabla"><table><thead><tr><th>Requisito</th><th>Qué exige</th><th>Dónde</th><th>Quién</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
 }
 
 // Lo que falta: lo que diga DeepSeek (campo "falta", desde el 8 dic 2026) o, en cotizaciones anteriores,
@@ -418,8 +434,8 @@ async function archivoIA(id, boton) {
     const celda = t => String(t ?? "").replace(/\|/g, "/").replace(/\n/g, " ");
     const fichaMd = Object.entries(g0.ficha || {}).filter(([k]) => FICHA[k]).map(([k, v]) => `- ${FICHA[k]}: ${k === "monto" ? cop(v) : v}`);
     if (fichaMd.length) partes.push("## Ficha del proceso (datos estructurados de la fuente)", "", ...fichaMd, "");
-    if ((e0.requisitos || []).length) partes.push("## Requisitos según la cotización previa", "", "| Requisito | Qué exige | Quién | Estado |", "|---|---|---|---|",
-      ...e0.requisitos.map(r => `| ${celda(r.requisito)} | ${celda(r.exige || r.cita)} | ${celda(QUIEN[r.quien] || r.quien)} | ${celda(ESTADO[r.estado] || r.estado)}${r.comentario ? ". " + celda(r.comentario) : ""} |`), "");
+    if ((e0.requisitos || []).length) partes.push("## Requisitos según la cotización previa", "", "| Categoría | Requisito | Qué exige | Dónde | Quién | Estado |", "|---|---|---|---|---|---|",
+      ...e0.requisitos.map(r => `| ${celda(CATEGORIA[r.categoria] || "")} | ${celda(r.requisito)}${r.origen === "esperado" ? " (típico, no está en el texto)" : ""} | ${celda(r.exige || r.cita)} | ${celda(r.donde || "")} | ${celda(QUIEN[r.quien] || r.quien)} | ${celda(ESTADO[r.estado] || r.estado)}${r.comentario ? ". " + celda(r.comentario) : ""} |`), "");
     const faltaMd = listaFalta(e0, g0).sort((a, b) => ({ alta: 0, media: 1, baja: 2 }[a.dif] ?? 1) - ({ alta: 0, media: 1, baja: 2 }[b.dif] ?? 1));
     if (faltaMd.length) partes.push("## Qué nos falta según la cotización previa", "", "| Qué falta | Cómo se resolvería | Dificultad |", "|---|---|---|",
       ...faltaMd.map(f => `| ${celda(f.que)} | ${celda(f.como)} | ${celda(f.dif)} |`), "");
@@ -479,7 +495,7 @@ $("tabs").addEventListener("click", e => {
 });
 for (const id of ["fSem", "fFuente", "fPerfil", "fPais", "fDocs", "fOrden"]) $(id).onchange = () => { visibles = 60; pintar(); };
 $("fTexto").oninput = () => { visibles = 60; pintar(); };
-// Si la pestaña queda abierta después de medianoche, pide el código de nuevo.
+// Si la pestaña queda abierta después de medianoche, pide entrar de nuevo con el enlace.
 setInterval(() => { if (yo && diaGuardado() !== hoyTxt()) location.reload(); }, 60000);
 iniciar();
 }
