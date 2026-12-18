@@ -101,8 +101,8 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
 <div class="filtros" id="barra" hidden><div class="wrap">
   <div class="tabs" id="tabs">
     <button data-v="revisar" aria-pressed="true">Por revisar</button>
-    <button data-v="gusta" aria-pressed="false">Me gustan</button>
-    <button data-v="descarte" aria-pressed="false">Descartadas</button>
+    <button data-v="gusta" aria-pressed="false">Revisémoslas</button>
+    <button data-v="descarte" aria-pressed="false">No aplicamos</button>
     <button data-v="todas" aria-pressed="false">Todas</button>
     <button data-v="equipo" aria-pressed="false">Marcas del equipo</button>
   </div>
@@ -137,7 +137,7 @@ const ORIGINAL = {secop2:"El original de cada documento abre en SECOP II. Si SEC
   banco_mundial:"En el Banco Mundial el aviso es el documento: el texto completo está en el enlace del título. El pliego (bidding document) se pide al contratante como indica el aviso.",
   pnud:"En el PNUD los términos de referencia están en la página del aviso (enlace del título).",
   ocds_paraguay:"Originales publicados por la DNCP de Paraguay.", ocds_uruguay:"Originales publicados por ARCE (Uruguay).", pncp_brasil:"Originales publicados en el PNCP (Brasil), en portugués."};
-const MOTIVOS = [["sector","Sector"],["pais","País"],["monto","Monto"],["plazo","Plazo"],["ya_visto","Ya visto"],["otro","Otro"]];
+const MOTIVOS = [["requisito","Nos falta algo"],["sector","Sector"],["pais","País"],["monto","Monto"],["plazo","Plazo"],["ya_visto","Ya visto"],["otro","Otro"]];
 const RANGO = {verde:0, amarillo:1, sin:2, rojo:3};
 // Pesos colombianos por unidad, APROXIMADOS (dic 2026), solo para ordenar y comparar presupuestos de distintas monedas.
 // Actualizarlos de vez en cuando; para cotizar de verdad se usa la tasa del día.
@@ -147,7 +147,8 @@ const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
 let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
 // Marcadas sin porqué: siguen en «Por revisar» hasta que se escriba el porqué (o se elija un motivo).
 const sinPorque = new Set();
-// «Por revisar» = nadie del equipo la ha marcado. «Me gustan» y «Descartadas» = lo que marcó cualquiera.
+// «Por revisar» = nadie del equipo la ha marcado. «Revisémoslas» y «No aplicamos» = lo que marcó cualquiera.
+// En la base siguen los valores me_gusta (= «Revisémosla», nos llamó la atención) y no_interesa (= «No aplicamos»: no podemos o nos falta algo).
 const marcada = id => Object.keys(marcas[id] || {}).length > 0;
 const descartada = id => Object.values(marcas[id] || {}).some(x => x.valor === "no_interesa");
 const lesGusta = id => Object.entries(marcas[id] || {}).filter(([, x]) => x.valor === "me_gusta").map(([q]) => q);
@@ -268,12 +269,12 @@ function fila(o) {
   const cierre = o.fecha_cierre ? `<span class="${d != null && d <= 7 ? "urg" : ""}">Cierra ${esc(fechaCorta(o.fecha_cierre))}${d != null ? ` (${d} d)` : ""}</span>` : `<span>Cierre sin fecha</span>`;
   return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
     <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
-    ${gusta.length ? `<div class="gusta">♥ Le gusta a ${esc(gusta.map(q => q === yo ? "ti" : NOMBRE[q] || q).join(", "))}</div>` : ""}
+    ${gusta.length ? `<div class="gusta">★ Le llamó la atención a ${esc(gusta.map(q => q === yo ? "ti" : NOMBRE[q] || q).join(", "))}</div>` : ""}
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
     <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b>${o.monto && (o.moneda || "COP").toUpperCase() !== "COP" && enCop(o) != null ? ` (≈ ${esc(cop(enCop(o)))} COP)` : ""}</span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
-    <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
+    <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Revisémosla</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No aplicamos</button>
       <input class="porque${sinPorque.has(o.id) ? " pide" : ""}" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="${sinPorque.has(o.id) ? "Escribe el porqué para sacarla de la lista" : "¿Por qué sí o por qué no?"}" aria-label="Por qué sí o por qué no"></div>
-    ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "me gusta" : "no le interesa"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
+    ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "revisémosla" : "no aplicamos"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
     <details><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
   </div></li>`;
@@ -292,18 +293,18 @@ async function pintarEquipo() {
   const todas = data || [];
   const lista = todas.filter(m => (!equipoQuien || m.quien === equipoQuien) && (!equipoValor || m.valor === equipoValor));
   const cuenta = (q, v) => todas.filter(m => m.quien === q && m.valor === v).length;
-  const resumen = Object.keys(NOMBRE).map(q => `<li><b>${esc(NOMBRE[q])}</b>: ${cuenta(q, "me_gusta")} me gusta · ${cuenta(q, "no_interesa")} no le interesa</li>`).join("");
+  const resumen = Object.keys(NOMBRE).map(q => `<li><b>${esc(NOMBRE[q])}</b>: ${cuenta(q, "me_gusta")} revisémosla · ${cuenta(q, "no_interesa")} no aplicamos</li>`).join("");
   const mot = Object.fromEntries(MOTIVOS);
   const filas = lista.map(m => { const o = m.oportunidades || {}, abierta = !o.fecha_cierre || new Date(o.fecha_cierre) > new Date();
     return `<tr><td>${esc(fechaCorta(m.creado))}</td><td>${esc(NOMBRE[m.quien] || m.quien)}</td>
-      <td><span class="e ${m.valor === "me_gusta" ? "cumple" : "no_cumple"}">${m.valor === "me_gusta" ? "Me gusta" : "No me interesa"}</span></td>
+      <td><span class="e ${m.valor === "me_gusta" ? "cumple" : "no_cumple"}">${m.valor === "me_gusta" ? "Revisémosla" : "No aplicamos"}</span></td>
       <td>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo || "—")}</a>` : esc(o.titulo || "—")}<span class="cita">${esc(o.entidad || "")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente || "")} · ${abierta ? "abierta" : "cerrada"}</span></td>
       <td>${esc(mot[m.motivo] || "")}${m.descripcion ? `${m.motivo ? ": " : ""}«${esc(m.descripcion)}»` : ""}</td></tr>`; }).join("");
   $("main").innerHTML = `<div class="equipo">
     <p>Todo lo que ha marcado cada uno, también en procesos ya cerrados. El motor aprende de estas marcas, sobre todo del <b>porqué</b>: escríbelo siempre que puedas.</p>
     <ul class="docs">${resumen}</ul>
     <div class="acc"><select id="eQuien" aria-label="Persona"><option value="">Todo el equipo</option>${Object.entries(NOMBRE).map(([k, v]) => `<option value="${k}"${equipoQuien === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
-      <select id="eValor" aria-label="Marca"><option value="">Me gusta y no me interesa</option><option value="me_gusta"${equipoValor === "me_gusta" ? " selected" : ""}>Solo me gusta</option><option value="no_interesa"${equipoValor === "no_interesa" ? " selected" : ""}>Solo no me interesa</option></select>
+      <select id="eValor" aria-label="Marca"><option value="">Revisémosla y no aplicamos</option><option value="me_gusta"${equipoValor === "me_gusta" ? " selected" : ""}>Solo revisémosla</option><option value="no_interesa"${equipoValor === "no_interesa" ? " selected" : ""}>Solo no aplicamos</option></select>
       <button id="eCsv"${lista.length ? "" : " disabled"}>Descargar (.csv)</button></div>
     ${lista.length ? `<div class="tabla"><table><thead><tr><th>Fecha</th><th>Quién</th><th>Marca</th><th>Oportunidad</th><th>Por qué</th></tr></thead><tbody>${filas}</tbody></table></div>`
                    : `<p class="vacio">Todavía no hay marcas${equipoQuien ? " de " + esc(NOMBRE[equipoQuien]) : ""}.</p>`}</div>`;
@@ -341,7 +342,7 @@ async function marcar(id, valor, motivo) {
 async function guardarPorque(input, id) {
   const previa = marcas[id]?.[yo], texto = input.value.trim() || null;
   if ((previa?.descripcion || null) === texto) return;
-  if (!previa) { alertaEn(id, "Marca primero «Me gusta» o «No me interesa»; el texto se guarda con la marca."); return; }
+  if (!previa) { alertaEn(id, "Marca primero «Revisémosla» o «No aplicamos»; el texto se guarda con la marca."); return; }
   const { error } = await sb.from("marcas").update({ descripcion: texto }).match({ oportunidad_id: id, quien: yo });
   if (error) { alertaEn(id, "No se guardó: " + error.message); return; }
   previa.descripcion = texto;
