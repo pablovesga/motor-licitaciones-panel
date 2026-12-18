@@ -56,6 +56,7 @@ ol{list-style:none;margin:0;padding:0}
 .porque.guardado{border-color:var(--verde)}
 .porque.pide{border:2px solid var(--rojo)}
 .nota{font-size:13px;color:var(--mut);margin-top:6px}
+.gusta{display:inline-block;font-size:12px;font-weight:600;color:var(--verde);background:color-mix(in srgb,var(--verde) 14%,transparent);border-radius:10px;padding:1px 8px;margin:2px 0}
 .enc{font-weight:600}.enc.alto{color:var(--verde)}.enc.medio{color:var(--amarillo)}.enc.bajo{color:var(--rojo)}
 .motivos{display:flex;gap:6px;flex-wrap:wrap}
 .motivos button{min-height:34px;padding:4px 10px;font-size:13px}
@@ -146,6 +147,10 @@ const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
 let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
 // Marcadas sin porqué: siguen en «Por revisar» hasta que se escriba el porqué (o se elija un motivo).
 const sinPorque = new Set();
+// «Por revisar» = nadie del equipo la ha marcado. «Me gustan» y «Descartadas» = lo que marcó cualquiera.
+const marcada = id => Object.keys(marcas[id] || {}).length > 0;
+const descartada = id => Object.values(marcas[id] || {}).some(x => x.valor === "no_interesa");
+const lesGusta = id => Object.entries(marcas[id] || {}).filter(([, x]) => x.valor === "me_gusta").map(([q]) => q);
 
 function diasA(f) {
   if (!f) return null;
@@ -218,9 +223,9 @@ function filtradas() {
   const sem = $("fSem").value, fu = $("fFuente").value, pe = $("fPerfil").value, q = $("fTexto").value.trim().toLowerCase(), orden = $("fOrden").value;
   let r = ops.filter(o => {
     const mia = marcas[o.id]?.[yo]?.valor;
-    if (vista === "revisar" && mia && !sinPorque.has(o.id)) return false;
-    if (vista === "gusta" && !Object.values(marcas[o.id] || {}).some(x => x.valor === "me_gusta")) return false;
-    if (vista === "descarte" && mia !== "no_interesa") return false;
+    if (vista === "revisar" && marcada(o.id) && !sinPorque.has(o.id)) return false;
+    if (vista === "gusta" && !lesGusta(o.id).length) return false;
+    if (vista === "descarte" && !descartada(o.id)) return false;
     if (sem && (o.semaforo || "sin") !== sem) return false;
     if (fu && o.fuente !== fu) return false;
     if (pe && !(o.perfiles_aptos || []).includes(pe)) return false;
@@ -246,7 +251,7 @@ function filtradas() {
 
 function pintar() {
   const cuenta = s => ops.filter(o => (o.semaforo || "sin") === s).length;
-  const pendientes = ops.filter(o => !marcas[o.id]?.[yo]).length;
+  const pendientes = ops.filter(o => !marcada(o.id)).length;
   $("resumen").innerHTML = `<span><b>${ops.length}</b>abiertas</span><span><b>${pendientes}</b>por revisar</span>
     <span><b>${cuenta("verde")}</b>verdes</span><span><b>${cuenta("amarillo")}</b>amarillas</span><span><b>${cuenta("rojo")}</b>rojas</span><span><b>${cuenta("sin")}</b>sin cotizar</span>`;
   if (vista === "equipo") return pintarEquipo();
@@ -259,10 +264,11 @@ function pintar() {
 function fila(o) {
   const m = marcas[o.id] || {}, mia = m[yo]?.valor;
   const otros = Object.keys(m).filter(k => k !== yo);
-  const d = diasA(o.fecha_cierre);
+  const d = diasA(o.fecha_cierre), gusta = lesGusta(o.id);
   const cierre = o.fecha_cierre ? `<span class="${d != null && d <= 7 ? "urg" : ""}">Cierra ${esc(fechaCorta(o.fecha_cierre))}${d != null ? ` (${d} d)` : ""}</span>` : `<span>Cierre sin fecha</span>`;
   return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
     <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
+    ${gusta.length ? `<div class="gusta">♥ Le gusta a ${esc(gusta.map(q => q === yo ? "ti" : NOMBRE[q] || q).join(", "))}</div>` : ""}
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
     <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b>${o.monto && (o.moneda || "COP").toUpperCase() !== "COP" && enCop(o) != null ? ` (≈ ${esc(cop(enCop(o)))} COP)` : ""}</span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
     <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
