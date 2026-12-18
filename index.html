@@ -54,6 +54,7 @@ ol{list-style:none;margin:0;padding:0}
 .otro{font-size:13px;color:var(--mut)}
 .porque{flex:1 1 260px;min-height:40px;font-size:15px}
 .porque.guardado{border-color:var(--verde)}
+.porque.pide{border:2px solid var(--rojo)}
 .nota{font-size:13px;color:var(--mut);margin-top:6px}
 .enc{font-weight:600}.enc.alto{color:var(--verde)}.enc.medio{color:var(--amarillo)}.enc.bajo{color:var(--rojo)}
 .motivos{display:flex;gap:6px;flex-wrap:wrap}
@@ -143,6 +144,8 @@ const A_COP = {COP:1, USD:4000, EUR:4400, GBP:5100, BRL:730, DOP:65, PYG:0.55, U
 const enCop = o => o.monto == null ? null : A_COP[(o.moneda || "COP").toUpperCase()] != null ? Number(o.monto) * A_COP[(o.moneda || "COP").toUpperCase()] : null;
 const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
 let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
+// Marcadas sin porqué: siguen en «Por revisar» hasta que se escriba el porqué (o se elija un motivo).
+const sinPorque = new Set();
 
 function diasA(f) {
   if (!f) return null;
@@ -215,7 +218,7 @@ function filtradas() {
   const sem = $("fSem").value, fu = $("fFuente").value, pe = $("fPerfil").value, q = $("fTexto").value.trim().toLowerCase(), orden = $("fOrden").value;
   let r = ops.filter(o => {
     const mia = marcas[o.id]?.[yo]?.valor;
-    if (vista === "revisar" && mia) return false;
+    if (vista === "revisar" && mia && !sinPorque.has(o.id)) return false;
     if (vista === "gusta" && !Object.values(marcas[o.id] || {}).some(x => x.valor === "me_gusta")) return false;
     if (vista === "descarte" && mia !== "no_interesa") return false;
     if (sem && (o.semaforo || "sin") !== sem) return false;
@@ -263,7 +266,7 @@ function fila(o) {
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
     <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b>${o.monto && (o.moneda || "COP").toUpperCase() !== "COP" && enCop(o) != null ? ` (≈ ${esc(cop(enCop(o)))} COP)` : ""}</span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
     <div class="acc"><button class="si" data-a="me_gusta" aria-pressed="${mia === "me_gusta"}">Me gusta</button><button class="no" data-a="no_interesa" aria-pressed="${mia === "no_interesa"}">No me interesa</button>
-      <input class="porque" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="¿Por qué sí o por qué no?" aria-label="Por qué sí o por qué no"></div>
+      <input class="porque${sinPorque.has(o.id) ? " pide" : ""}" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="${sinPorque.has(o.id) ? "Escribe el porqué para sacarla de la lista" : "¿Por qué sí o por qué no?"}" aria-label="Por qué sí o por qué no"></div>
     ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "me gusta" : "no le interesa"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
     <details><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
@@ -316,16 +319,18 @@ async function marcar(id, valor, motivo) {
   let res;
   if (previa && previa.valor === valor && motivo === undefined) {
     res = await sb.from("marcas").delete().match({ oportunidad_id: id, quien: yo });
-    if (!res.error) delete marcas[id][yo];
+    if (!res.error) { delete marcas[id][yo]; sinPorque.delete(id); }
   } else {
     const texto = document.querySelector(`li[data-id="${CSS.escape(id)}"] [data-porque]`)?.value.trim();
     const fila = { oportunidad_id: id, quien: yo, valor, motivo: motivo ?? (previa?.valor === valor ? previa.motivo : null),
                    descripcion: texto || previa?.descripcion || null };
     res = await sb.from("marcas").upsert(fila, { onConflict: "oportunidad_id,quien" });
     if (!res.error) (marcas[id] ||= {})[yo] = fila;
+    if (!res.error) { if (fila.descripcion || fila.motivo) sinPorque.delete(id); else sinPorque.add(id); }
   }
   if (res.error) { alertaEn(id, "No se guardó: " + res.error.message); return; }
   pintar();
+  if (sinPorque.has(id)) document.querySelector(`li[data-id="${CSS.escape(id)}"] [data-porque]`)?.focus();
 }
 async function guardarPorque(input, id) {
   const previa = marcas[id]?.[yo], texto = input.value.trim() || null;
@@ -334,7 +339,9 @@ async function guardarPorque(input, id) {
   const { error } = await sb.from("marcas").update({ descripcion: texto }).match({ oportunidad_id: id, quien: yo });
   if (error) { alertaEn(id, "No se guardó: " + error.message); return; }
   previa.descripcion = texto;
-  input.classList.add("guardado"); setTimeout(() => input.classList.remove("guardado"), 1500);
+  input.classList.add("guardado");
+  if (texto && sinPorque.delete(id)) { setTimeout(pintar, 600); return; }  // ya tiene porqué: sale de «Por revisar»
+  setTimeout(() => input.classList.remove("guardado"), 1500);
 }
 function alertaEn(id, t) {
   const li = document.querySelector(`li[data-id="${CSS.escape(id)}"] .acc`);
@@ -386,7 +393,7 @@ const FICHA = { modalidad: "Modalidad", tipo_contrato: "Tipo de contrato", durac
   categoria: "UNSPSC principal" };
 const ESTADO = { cumple: "Cumple", no_cumple: "No cumple", subsanable: "Subsanable", no_se_sabe: "Por confirmar" };
 const RANGO_REQ = { no_cumple: 0, no_se_sabe: 1, subsanable: 2, cumple: 3 };
-const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", equipo: "Equipo / empresa" };
+const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", cnc: "CNC", iqi: "IQI", equipo: "Equipo / empresa" };
 
 const CATEGORIA = { juridico: "Jurídicos", financiero: "Financieros", organizacional: "Organizacionales",
   experiencia_firma: "Experiencia de la firma", personal: "Personal mínimo", tecnico: "Técnicos", garantia: "Garantías",
