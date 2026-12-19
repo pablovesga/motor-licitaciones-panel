@@ -44,6 +44,10 @@ ol{list-style:none;margin:0;padding:0}
 .dot.verde{background:var(--verde)}.dot.amarillo{background:var(--amarillo)}.dot.rojo{background:var(--rojo)}
 .av h2{font-size:19px}
 .av h2 a{color:inherit;text-decoration:none}.av h2 a:hover{text-decoration:underline}
+.pub{font-size:13px;color:var(--mut);margin:3px 0 2px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pub a{color:inherit}
+.compartir{font-size:12px;padding:2px 10px;min-height:28px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);text-decoration:none;color:inherit;display:inline-flex;align-items:center}
+.enviar{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
 .meta{color:var(--mut);font-size:14px;margin-top:4px}
 .cifras{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;margin-top:6px}
 .cifras span{white-space:nowrap}.cifras b{font-weight:600}
@@ -126,12 +130,18 @@ const CLAVE = "sb_publishable_pR4z2PgoEMYXVqmUDHD-Hw_qmNox8Qp"; // pública por 
 const PANEL_URL = "https://pablovesga.github.io/motor-licitaciones-panel/";
 const volverA = () => location.hostname.endsWith("github.io") ? PANEL_URL : location.origin + location.pathname;
 const llegoPorEnlace = /access_token=|[?&]code=/.test(location.hash + location.search);
+// Enlace para compartir: …/?op=<id> abre esa oportunidad sola y desplegada. El enlace de entrada del correo vuelve a
+// la dirección exacta del panel (sin ?op), así que la oportunidad pedida se guarda en el navegador mientras se entra.
+const enlaceOp = id => PANEL_URL + "?op=" + encodeURIComponent(id);
+let opUnica = new URLSearchParams(location.search).get("op");
+try { if (opUnica) localStorage.setItem("motor_op", opUnica); else opUnica = localStorage.getItem("motor_op"); } catch {}
 const sb = supabase.createClient(URL_SB, CLAVE);
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cop = n => n == null ? "—" : "$" + Math.round(Number(n)).toLocaleString("es-CO");
-const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana"};
-const FUENTE = {banco_mundial:"Banco Mundial", secop2:"SECOP II", pnud:"PNUD", ocds_paraguay:"Paraguay (DNCP)", ocds_uruguay:"Uruguay (ARCE)", pncp_brasil:"Brasil (PNCP)", bid:"BID", ungm:"UNGM (ONU)", dgcp_rd:"Rep. Dominicana (DGCP)"};
+const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana", zaira:"Zaira"};
+const MARCAN = ["pablo", "nelson", "diana"];   // quienes entran al panel y marcan (Zaira es apoyo opcional: no marca)
+const FUENTE = {buscador:"Google Noticias / LinkedIn", banco_mundial:"Banco Mundial", secop2:"SECOP II", pnud:"PNUD", ocds_paraguay:"Paraguay (DNCP)", ocds_uruguay:"Uruguay (ARCE)", pncp_brasil:"Brasil (PNCP)", bid:"BID", ungm:"UNGM (ONU)", dgcp_rd:"Rep. Dominicana (DGCP)"};
 // Dónde está el original según la fuente (se muestra en el detalle).
 const ORIGINAL = {secop2:"El original de cada documento abre en SECOP II. Si SECOP pide verificación o no descarga, ábrelo en una ventana de incógnito.",
   banco_mundial:"En el Banco Mundial el aviso es el documento: el texto completo está en el enlace del título. El pliego (bidding document) se pide al contratante como indica el aviso.",
@@ -212,6 +222,11 @@ async function cargar() {
   ops = p.data;
   marcas = {};
   for (const x of m.data) (marcas[x.oportunidad_id] ||= {})[x.quien] = x;
+  if (opUnica && !ops.some(o => o.id === opUnica)) {
+    // Cerrada o fuera del panel del día: se lee directo de la tabla para mostrarla igual.
+    const { data: una } = await sb.from("oportunidades").select("id,fuente,titulo,entidad,pais,tipo,monto,moneda,fecha_cierre,url,puntaje,perfiles_aptos").eq("id", opUnica).maybeSingle();
+    if (una) ops.push({ ...una, fuera: true });
+  }
   const fuentes = [...new Set(ops.map(o => o.fuente))];
   $("fFuente").innerHTML = `<option value="">Toda fuente</option>` + fuentes.map(f => `<option value="${esc(f)}">${esc(FUENTE[f] || f)}</option>`).join("");
   const paises = [...new Set(ops.map(o => o.pais).filter(Boolean))].sort();
@@ -255,6 +270,7 @@ function pintar() {
   const pendientes = ops.filter(o => !marcada(o.id)).length;
   $("resumen").innerHTML = `<span><b>${ops.length}</b>abiertas</span><span><b>${pendientes}</b>por revisar</span>
     <span><b>${cuenta("verde")}</b>verdes</span><span><b>${cuenta("amarillo")}</b>amarillas</span><span><b>${cuenta("rojo")}</b>rojas</span><span><b>${cuenta("sin")}</b>sin cotizar</span>`;
+  if (opUnica) return pintarUna();
   if (vista === "equipo") return pintarEquipo();
   const r = filtradas();
   if (!r.length) { $("main").innerHTML = `<p class="vacio">Nada en esta vista. ${vista === "revisar" ? "Ya revisaste todo." : ""}</p>`; return; }
@@ -262,13 +278,46 @@ function pintar() {
   if ($("mas")) $("mas").onclick = () => { visibles += 60; pintar(); };
 }
 
-function fila(o) {
+function pintarUna() {
+  const o = ops.find(x => x.id === opUnica);
+  try { localStorage.removeItem("motor_op"); } catch {}   // ya se usó: la próxima visita abre el listado
+  const volver = `<button class="mas" id="todas">← Ver el listado completo</button>`;
+  if (!o) { $("main").innerHTML = `<p class="vacio">No encontramos esa oportunidad (puede haberse borrado).</p>${volver}`; }
+  else {
+    $("main").innerHTML = (o.fuera ? `<p class="otro">Esta oportunidad ya cerró o no está en el panel del día.</p>` : "") + `<ol>${fila(o, true)}</ol>${volver}`;
+    const det = $("main").querySelector("details > .det");
+    det.parentElement.dataset.ok = 1; detalle(det, o.id);
+  }
+  $("todas").onclick = () => {
+    opUnica = null; try { localStorage.removeItem("motor_op"); } catch {}
+    history.replaceState(null, "", location.pathname); pintar(); scrollTo(0, 0);
+  };
+}
+
+// Mensaje para el equipo: quien lo recibe abre el enlace y entra al motor con su correo, directo a esta oportunidad.
+const mensajeOp = o => `Mira esta oportunidad en el motor de licitaciones${yo ? ` (te la manda ${NOMBRE[yo] || yo})` : ""}:\n${o.titulo || "Oportunidad"} — ${o.entidad || ""} (${FUENTE[o.fuente] || o.fuente || ""})\n${enlaceOp(o.id)}`;
+
+async function compartirOp(id, boton) {
+  const o = ops.find(x => x.id === id) || {}, url = enlaceOp(id), antes = boton.textContent;
+  const texto = mensajeOp(o).replace(/\n[^\n]*$/, "");   // sin la última línea: el enlace va aparte, en url
+  try {
+    if (boton.dataset.compartir !== "copiar" && navigator.share) { await navigator.share({ title: o.titulo || "Licitación", text: texto, url }); return; }
+    await navigator.clipboard.writeText(url);
+    boton.textContent = "Enlace copiado"; setTimeout(() => { boton.textContent = antes; }, 3000);
+  } catch (e) {
+    if (e.name !== "AbortError") { try { await navigator.clipboard.writeText(url); boton.textContent = "Enlace copiado"; setTimeout(() => { boton.textContent = antes; }, 3000); } catch { prompt("Copia el enlace:", url); } }
+  }
+}
+
+function fila(o, abierta = false) {
   const m = marcas[o.id] || {}, mia = m[yo]?.valor;
   const otros = Object.keys(m).filter(k => k !== yo);
   const d = diasA(o.fecha_cierre), gusta = lesGusta(o.id);
   const cierre = o.fecha_cierre ? `<span class="${d != null && d <= 7 ? "urg" : ""}">Cierra ${esc(fechaCorta(o.fecha_cierre))}${d != null ? ` (${d} d)` : ""}</span>` : `<span>Cierre sin fecha</span>`;
   return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo || "")}" title="${esc(o.semaforo || "sin cotizar")}"></span><div>
     <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
+    <div class="pub">Publicado en <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(FUENTE[o.fuente] || o.fuente)} ↗</a><span class="enviar">Enviar al equipo:
+      <a class="compartir" href="https://wa.me/?text=${encodeURIComponent(mensajeOp(o))}" target="_blank" rel="noopener" title="Abre WhatsApp con el enlace al motor; eliges a quién">WhatsApp</a><button class="compartir" data-compartir="copiar" title="Copia el enlace a esta oportunidad en el motor">Copiar enlace</button><button class="compartir" data-compartir title="Menú de compartir del celular o del computador">Compartir…</button></span></div>
     ${gusta.length ? `<div class="gusta">★ Le llamó la atención a ${esc(gusta.map(q => q === yo ? "ti" : NOMBRE[q] || q).join(", "))}</div>` : ""}
     <div class="meta">${esc(o.entidad || "Entidad sin dato")} · ${esc(o.pais || "")} · ${esc(FUENTE[o.fuente] || o.fuente)}${(o.perfiles_aptos || []).length ? ` · Encaja con ${esc(o.perfiles_aptos.map(p => NOMBRE[p] || p).join(", "))}` : ""}</div>
     <div class="cifras">${cierre}${docs[o.id]?.convertidos ? `<span><b>${esc(docs[o.id].convertidos)}</b> .md</span>` : docs[o.id]?.clave_pendientes ? `<span>${esc(docs[o.id].clave_pendientes)} docs por bajar</span>` : ""}<span>Presupuesto <b>${o.monto ? esc(cop(o.monto)) + " " + esc(o.moneda || "") : "sin dato"}</b>${o.monto && (o.moneda || "COP").toUpperCase() !== "COP" && enCop(o) != null ? ` (≈ ${esc(cop(enCop(o)))} COP)` : ""}</span>${o.subtotal != null ? `<span>Costo estimado <b>${esc(cop(o.subtotal))}</b></span>` : ""}${o.encaje_pct != null ? `<span>Encaje <b class="enc ${esc(nivel(o.encaje_pct))}">${esc(o.encaje_pct)} %</b></span>` : ""}</div>
@@ -276,7 +325,7 @@ function fila(o) {
       <input class="porque${sinPorque.has(o.id) ? " pide" : ""}" data-porque maxlength="500" value="${esc(m[yo]?.descripcion || "")}" placeholder="${sinPorque.has(o.id) ? "Escribe el porqué para sacarla de la lista" : "¿Por qué sí o por qué no?"}" aria-label="Por qué sí o por qué no"></div>
     ${otros.map(otro => `<div class="nota">${esc(NOMBRE[otro] || otro)}: ${m[otro].valor === "me_gusta" ? "revisémosla" : "no aplicamos"}${m[otro].descripcion ? ` — “${esc(m[otro].descripcion)}”` : ""}</div>`).join("")}
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
-    <details><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
+    <details${abierta ? " open" : ""}><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
   </div></li>`;
 }
 
@@ -293,7 +342,7 @@ async function pintarEquipo() {
   const todas = data || [];
   const lista = todas.filter(m => (!equipoQuien || m.quien === equipoQuien) && (!equipoValor || m.valor === equipoValor));
   const cuenta = (q, v) => todas.filter(m => m.quien === q && m.valor === v).length;
-  const resumen = Object.keys(NOMBRE).map(q => `<li><b>${esc(NOMBRE[q])}</b>: ${cuenta(q, "me_gusta")} revisémosla · ${cuenta(q, "no_interesa")} no aplicamos</li>`).join("");
+  const resumen = MARCAN.map(q => `<li><b>${esc(NOMBRE[q])}</b>: ${cuenta(q, "me_gusta")} revisémosla · ${cuenta(q, "no_interesa")} no aplicamos</li>`).join("");
   const mot = Object.fromEntries(MOTIVOS);
   const filas = lista.map(m => { const o = m.oportunidades || {}, abierta = !o.fecha_cierre || new Date(o.fecha_cierre) > new Date();
     return `<tr><td>${esc(fechaCorta(m.creado))}</td><td>${esc(NOMBRE[m.quien] || m.quien)}</td>
@@ -303,7 +352,7 @@ async function pintarEquipo() {
   $("main").innerHTML = `<div class="equipo">
     <p>Todo lo que ha marcado cada uno, también en procesos ya cerrados. El motor aprende de estas marcas, sobre todo del <b>porqué</b>: escríbelo siempre que puedas.</p>
     <ul class="docs">${resumen}</ul>
-    <div class="acc"><select id="eQuien" aria-label="Persona"><option value="">Todo el equipo</option>${Object.entries(NOMBRE).map(([k, v]) => `<option value="${k}"${equipoQuien === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    <div class="acc"><select id="eQuien" aria-label="Persona"><option value="">Todo el equipo</option>${MARCAN.map(k => [k, NOMBRE[k]]).map(([k, v]) => `<option value="${k}"${equipoQuien === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
       <select id="eValor" aria-label="Marca"><option value="">Revisémosla y no aplicamos</option><option value="me_gusta"${equipoValor === "me_gusta" ? " selected" : ""}>Solo revisémosla</option><option value="no_interesa"${equipoValor === "no_interesa" ? " selected" : ""}>Solo no aplicamos</option></select>
       <button id="eCsv"${lista.length ? "" : " disabled"}>Descargar (.csv)</button></div>
     ${lista.length ? `<div class="tabla"><table><thead><tr><th>Fecha</th><th>Quién</th><th>Marca</th><th>Oportunidad</th><th>Por qué</th></tr></thead><tbody>${filas}</tbody></table></div>`
@@ -369,7 +418,7 @@ async function detalle(det, id) {
     const falta = tablaFalta(listaFalta(e, g));
     const ficha = Object.entries(g.ficha || {}).filter(([k]) => FICHA[k]).map(([k, v]) => `<dt>${esc(FICHA[k])}</dt><dd>${esc(k === "monto" ? cop(v) : v)}</dd>`).join("");
     html += `<p><b>Encaje ${esc(e.encaje || "—")}${e.encaje_pct != null ? ` (${esc(e.encaje_pct)} %)` : " (aprox., cotización anterior al porcentaje)"}.</b> ${esc(e.razon_encaje || "")}</p>
-    <p>Días estimados: Nelson ${esc(dias.nelson ?? "—")}, Pablo ${esc(dias.pablo ?? "—")}, Diana ${esc(dias.diana ?? "—")}. Honorarios ${esc(cop(g.total_honorarios))}, tiquetes ${esc(cop(g.tiquetes))}, contingencia ${esc(cop(g.contingencia))}. Subtotal <b>${esc(cop(g.subtotal))}</b>.</p>
+    <p>Días estimados: Nelson ${esc(dias.nelson ?? "—")}, Pablo ${esc(dias.pablo ?? "—")}, Diana ${esc(dias.diana ?? "—")}${dias.zaira ? `, Zaira (apoyo) ${esc(dias.zaira)}` : ""}. Honorarios ${esc(cop(g.total_honorarios))}, tiquetes ${esc(cop(g.tiquetes))}, contingencia ${esc(cop(g.contingencia))}. Subtotal <b>${esc(cop(g.subtotal))}</b>.</p>
     ${ficha ? `<p><b>Ficha del proceso</b></p><dl class="ficha">${ficha}</dl>` : ""}
     <p><b>Requisitos: qué piden y cómo está el equipo</b></p>
     ${reqs || `<p class="otro">La cotización no encontró requisitos en el aviso: hace falta el pliego (bájalo con <code>secop_descargas.py</code> o desde el original) y volver a cotizar.</p>`}
@@ -400,7 +449,7 @@ const FICHA = { modalidad: "Modalidad", tipo_contrato: "Tipo de contrato", durac
   categoria: "UNSPSC principal" };
 const ESTADO = { cumple: "Cumple", no_cumple: "No cumple", subsanable: "Subsanable", no_se_sabe: "Por confirmar" };
 const RANGO_REQ = { no_cumple: 0, no_se_sabe: 1, subsanable: 2, cumple: 3 };
-const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", cnc: "CNC", iqi: "IQI", equipo: "Equipo / empresa" };
+const QUIEN = { nelson: "Nelson", pablo: "Pablo", diana: "Diana", zaira: "Zaira (apoyo)", cnc: "CNC", iqi: "IQI", equipo: "Equipo / empresa" };
 
 const CATEGORIA = { juridico: "Jurídicos", financiero: "Financieros", organizacional: "Organizacionales",
   experiencia_firma: "Experiencia de la firma", personal: "Personal mínimo", tecnico: "Técnicos", garantia: "Garantías",
@@ -559,7 +608,8 @@ $("main").addEventListener("click", e => {
   const md = e.target.closest("[data-md]");
   if (md) { e.preventDefault(); verMd(md.dataset.md, li.dataset.id); return; }
   const b = e.target.closest("button");
-  if (b && b.hasAttribute("data-ia")) archivoIA(li.dataset.id, b);
+  if (b && b.hasAttribute("data-compartir")) compartirOp(li.dataset.id, b);
+  else if (b && b.hasAttribute("data-ia")) archivoIA(li.dataset.id, b);
   else if (b?.dataset.a) marcar(li.dataset.id, b.dataset.a);
   else if (b?.dataset.mot) marcar(li.dataset.id, "no_interesa", b.dataset.mot);
 });
@@ -576,6 +626,7 @@ $("main").addEventListener("toggle", e => {
 $("tabs").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   vista = b.dataset.v; visibles = 60;
+  if (opUnica) { opUnica = null; try { localStorage.removeItem("motor_op"); } catch {} history.replaceState(null, "", location.pathname); }
   for (const x of $("tabs").children) x.setAttribute("aria-pressed", x === b);
   pintar();
 });
