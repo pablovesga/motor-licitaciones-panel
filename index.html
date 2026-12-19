@@ -390,8 +390,8 @@ async function detalle(det, id) {
     ${clave.length ? `<ul class="docs">${clave.map(item).join("")}</ul>` : `<p class="otro">${lista.length ? "Ningún documento reconocido como clave." : "Sin lista de documentos todavía."}</p>`}
     ${otros ? `<details><summary>Otros ${otros} documentos</summary><ul class="docs">${lista.filter(x => !x.clave).map(item).join("")}</ul></details>` : ""}
     <p class="otro">Aviso original: <a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(FUENTE[o.fuente] || o.fuente)}</a></p>
-    <div class="botones"><button data-ia>Descargar archivo para la IA (.md)</button></div>
-    <p class="otro">El archivo trae las mismas instrucciones y perfiles (sin datos de contacto) que recibió DeepSeek, el aviso, la cotización previa y el texto de los .md. Entrégaselo a una IA y pregúntale qué falta para presentarse.</p>`;
+    <div class="botones"><button data-ia="compartir">Compartir con la IA</button><button data-ia="copiar">Copiar texto</button><button data-ia="descargar">Descargar (.md)</button></div>
+    <p class="otro">El archivo trae las mismas instrucciones y perfiles (sin datos de contacto) que recibió DeepSeek, el aviso, la cotización previa y el texto de los .md. <b>Compartir</b> abre el menú del celular o del computador para mandarlo a la app de Claude, ChatGPT o Gemini (o a WhatsApp o Drive); <b>Copiar</b> sirve para pegarlo en <a href="https://claude.ai/new" target="_blank" rel="noopener">Claude</a>, <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT</a> o <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini</a> en el navegador. La IA ya trae las instrucciones: basta con enviarlo.</p>`;
   det.innerHTML = html;
 }
 
@@ -465,10 +465,44 @@ async function textoDeStorage(ruta) {
   return await data.text();
 }
 
+// Archivo para la IA ya armado, por oportunidad: compartir y copiar exigen que el clic sea reciente (unos 5 s) y armar
+// puede tardar más; si el navegador lo rechaza, el botón pide un segundo toque, que ya usa el texto guardado aquí.
+const armadoIA = {};
 async function archivoIA(id, boton) {
-  const o = ops.find(x => x.id === id) || {};
-  boton.disabled = true; const antes = boton.textContent; boton.textContent = "Armando…";
+  const accion = boton.dataset.ia || "descargar", antes = boton.dataset.antes || boton.textContent;
+  boton.dataset.antes = antes;
   try {
+    if (!armadoIA[id]) { boton.disabled = true; boton.textContent = "Armando…"; armadoIA[id] = await armarIA(id); }
+    const { nombre, texto } = armadoIA[id];
+    if (accion === "descargar") {
+      const url = URL.createObjectURL(new Blob([texto], { type: "text/markdown;charset=utf-8" }));
+      const enlace = Object.assign(document.createElement("a"), { href: url, download: nombre + ".md" });
+      document.body.append(enlace); enlace.click(); enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      boton.textContent = antes;
+    } else if (accion === "compartir") {
+      // .txt y no .md: Chrome solo deja compartir algunas extensiones de archivo, y .md no está entre ellas.
+      const archivo = new File([texto], nombre + ".txt", { type: "text/plain" });
+      const titulo = (ops.find(x => x.id === id) || {}).titulo || "Licitación";
+      if (navigator.canShare?.({ files: [archivo] })) await navigator.share({ files: [archivo], title: titulo });
+      else if (navigator.share) await navigator.share({ title: titulo, text: texto });
+      else { await navigator.clipboard.writeText(texto); boton.textContent = "Este navegador no comparte: quedó copiado"; return; }
+      boton.textContent = antes;
+    } else {
+      await navigator.clipboard.writeText(texto);
+      boton.textContent = `Copiado (${Math.round(texto.length / 1000)} mil caracteres): pégalo en la IA`;
+      setTimeout(() => { boton.textContent = antes; }, 6000);
+    }
+  } catch (e) {
+    if (e.name === "AbortError") boton.textContent = antes;                       // cerró el menú de compartir
+    else if (e.name === "NotAllowedError" && armadoIA[id]) boton.textContent = "Listo: toca otra vez";
+    else { boton.textContent = antes; alertaEn(id, "No se pudo: " + (e.message || e)); }
+  } finally { boton.disabled = false; }
+}
+
+async function armarIA(id) {
+  const o = ops.find(x => x.id === id) || {};
+  {   // (bloque: conserva la sangría del cuerpo anterior)
     const CAMPOS = ["titulo", "entidad", "pais", "tipo", "monto", "moneda", "fecha_cierre", "descripcion", "url"];
     const [op, c, a, ctx] = await Promise.all([
       sb.from("oportunidades").select(CAMPOS.join(",")).eq("id", id).single(),
@@ -506,14 +540,9 @@ async function archivoIA(id, boton) {
       partes.push(`### ${x.clave ? x.clave.replace(/_/g, " ") + ": " : ""}${x.nombre}`, "", `Original: ${x.url || "sin enlace"}`, "", texto, "");
     }
     if (ctx?.prompt_sistema) partes.push("## Anexo: instrucciones que recibió DeepSeek", "", ctx.prompt_sistema, "");
-    const nombre = "licitacion-" + (o.titulo || id).normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).toLowerCase() + ".md";
-    const url = URL.createObjectURL(new Blob([partes.join("\n")], { type: "text/markdown;charset=utf-8" }));
-    const enlace = Object.assign(document.createElement("a"), { href: url, download: nombre });
-    document.body.append(enlace); enlace.click(); enlace.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-  } catch (e) {
-    alertaEn(id, "No se pudo armar el archivo: " + (e.message || e));
-  } finally { boton.disabled = false; boton.textContent = antes; }
+    const nombre = "licitacion-" + (o.titulo || id).normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).toLowerCase();
+    return { nombre, texto: partes.join("\n") };
+  }
 }
 
 async function verMd(ruta, id) {
