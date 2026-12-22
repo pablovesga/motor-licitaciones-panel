@@ -108,6 +108,7 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
     <button data-v="gusta" aria-pressed="false">Revisémoslas</button>
     <button data-v="descarte" aria-pressed="false">No aplicamos</button>
     <button data-v="todas" aria-pressed="false">Todas</button>
+    <button data-v="vacantes" aria-pressed="false">Vacantes</button>
     <button data-v="equipo" aria-pressed="false">Marcas del equipo</button>
   </div>
   <select id="fSem" aria-label="Semáforo"><option value="">Todo semáforo</option><option value="verde">Verde</option><option value="amarillo">Amarillo</option><option value="rojo">Rojo</option><option value="sin">Sin cotizar</option></select>
@@ -154,7 +155,7 @@ const RANGO = {verde:0, amarillo:1, sin:2, rojo:3};
 const A_COP = {COP:1, USD:4000, EUR:4400, GBP:5100, BRL:730, DOP:65, PYG:0.55, UYU:100, PEN:1100, MXN:220, CLP:4.3, ARS:4};
 const enCop = o => o.monto == null ? null : A_COP[(o.moneda || "COP").toUpperCase()] != null ? Number(o.monto) * A_COP[(o.moneda || "COP").toUpperCase()] : null;
 const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
-let yo = null, ops = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
+let yo = null, ops = [], vacantes = [], marcas = {}, docs = {}, vista = "revisar", visibles = 60, arrancando = false;
 // Marcadas sin porqué: siguen en «Por revisar» hasta que se escriba el porqué (o se elija un motivo).
 const sinPorque = new Set();
 // «Por revisar» = nadie del equipo la ha marcado. «Revisémoslas» y «No aplicamos» = lo que marcó cualquiera.
@@ -211,15 +212,17 @@ function pantallaLogin() {
 async function salir() { await sb.auth.signOut(); location.reload(); }
 
 async function cargar() {
-  const [p, m, d] = await Promise.all([
+  const [p, m, d, v] = await Promise.all([
     sb.from("panel_dia").select("*").order("puntaje", { ascending: false, nullsFirst: false }).limit(1000),
     sb.from("marcas").select("oportunidad_id,quien,valor,motivo,descripcion"),
     sb.from("anexos_resumen").select("*").limit(5000),
+    sb.from("vacantes_dia").select("*").order("fecha_publicacion", { ascending: false, nullsFirst: false }).limit(1000),
   ]);
   docs = {};
   for (const x of d.data || []) docs[x.oportunidad_id] = x;
   if (p.error || m.error) { $("main").innerHTML = `<p class="vacio">Error al leer: ${esc((p.error || m.error).message)}</p>`; return; }
   ops = p.data;
+  vacantes = v.error ? null : v.data;
   marcas = {};
   for (const x of m.data) (marcas[x.oportunidad_id] ||= {})[x.quien] = x;
   if (opUnica && !ops.some(o => o.id === opUnica)) {
@@ -229,7 +232,7 @@ async function cargar() {
   }
   const fuentes = [...new Set(ops.map(o => o.fuente))];
   $("fFuente").innerHTML = `<option value="">Toda fuente</option>` + fuentes.map(f => `<option value="${esc(f)}">${esc(FUENTE[f] || f)}</option>`).join("");
-  const paises = [...new Set(ops.map(o => o.pais).filter(Boolean))].sort();
+  const paises = [...new Set([...ops, ...(vacantes || [])].map(o => o.pais).filter(Boolean))].sort();
   $("fPais").innerHTML = `<option value="">Todo país</option>` + paises.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
   pintar();
 }
@@ -272,6 +275,7 @@ function pintar() {
     <span><b>${cuenta("verde")}</b>verdes</span><span><b>${cuenta("amarillo")}</b>amarillas</span><span><b>${cuenta("rojo")}</b>rojas</span><span><b>${cuenta("sin")}</b>sin cotizar</span>`;
   if (opUnica) return pintarUna();
   if (vista === "equipo") return pintarEquipo();
+  if (vista === "vacantes") return pintarVacantes();
   const r = filtradas();
   if (!r.length) { $("main").innerHTML = `<p class="vacio">Nada en esta vista. ${vista === "revisar" ? "Ya revisaste todo." : ""}</p>`; return; }
   $("main").innerHTML = `<ol>${r.slice(0, visibles).map(fila).join("")}</ol>` + (r.length > visibles ? `<button class="mas" id="mas">Ver ${Math.min(60, r.length - visibles)} más de ${r.length - visibles}</button>` : "");
@@ -327,6 +331,20 @@ function fila(o, abierta = false) {
     ${mia === "no_interesa" ? `<div class="acc motivos">${MOTIVOS.map(([v, t]) => `<button data-mot="${v}" aria-pressed="${m[yo].motivo === v}">${t}</button>`).join("")}</div>` : ""}
     <details${abierta ? " open" : ""}><summary>Detalle: cotización, documentos y archivo para la IA</summary><div class="det">Cargando…</div></details>
   </div></li>`;
+}
+
+// Avisos de empleo («Cargo | Empresa») que encuentra el buscador: no son licitaciones, no se cotizan ni se marcan.
+function pintarVacantes() {
+  if (!vacantes) { $("main").innerHTML = `<p class="vacio">No se pudieron leer las vacantes.</p>`; return; }
+  const pe = $("fPerfil").value, pa = $("fPais").value, q = $("fTexto").value.trim().toLowerCase();
+  const r = vacantes.filter(o => (!pe || (o.perfiles_aptos || []).includes(pe)) && (!pa || o.pais === pa)
+    && (!q || `${o.titulo} ${o.entidad} ${o.pais}`.toLowerCase().includes(q)));
+  $("main").innerHTML = `<p class="otro">Avisos de empleo de Google Noticias y LinkedIn que encajan con Pablo, Nelson o Diana. No se cotizan. Salen de la lista 21 días después de publicados.</p>` +
+    (r.length ? `<ol>${r.map(o => `<li class="av"><span class="dot"></span><div>
+      <h2><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.titulo)}</a></h2>
+      <div class="meta">${esc([o.entidad, o.pais, FUENTE[o.fuente] || o.fuente].filter(Boolean).join(" · "))} · Encaja con ${esc((o.perfiles_aptos || []).map(p => NOMBRE[p] || p).join(", "))}</div>
+      <div class="cifras"><span>Publicada ${esc(fechaCorta(o.fecha_publicacion && o.fecha_publicacion + "T12:00:00"))}</span></div></div></li>`).join("")}</ol>`
+      : `<p class="vacio">No hay vacantes${pe || pa || q ? " con estos filtros" : " por ahora"}.</p>`);
 }
 
 // Marcas de todo el equipo, también de procesos ya cerrados (el resto del panel solo ve los abiertos).
