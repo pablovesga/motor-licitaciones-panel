@@ -443,6 +443,7 @@ async function detalle(det, id) {
     <p><b>Qué nos falta</b> <span class="otro">(de lo más complejo a lo más sencillo)</span></p>
     ${falta || `<p class="otro">Nada pendiente según la cotización.</p>`}
     ${(g.documentos_leidos || []).length ? `<p class="otro">Cotización hecha leyendo: ${esc(g.documentos_leidos.join(", "))}.</p>` : `<p class="otro">Cotización hecha solo con el aviso (sin documentos).</p>`}
+    ${g.pasada === "rapida" ? `<p class="otro">Lectura rápida (un extracto del pliego): salió en rojo y no se leyó completa. Los requisitos son solo los decisivos.</p>` : ""}
     ${(g.razones || []).length ? `<p><b>Semáforo:</b> ${esc(g.razones.join("; "))}</p>` : ""}
     ${(g.alertas || []).length ? `<p class="otro">${esc(g.alertas.join(" · "))}</p>` : ""}`;
   } else html += `<p>Sin cotización todavía.</p>`;
