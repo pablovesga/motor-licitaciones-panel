@@ -97,8 +97,9 @@ const millones = n => n == null ? null : "≈ COP " + (n / 1e6).toLocaleString("
 let yo = null, ofertas = [], vista = "revisar";
 
 const hoyTxt = () => new Date().toLocaleDateString("en-CA");
-const diaGuardado = () => { try { return localStorage.getItem("empleo_dia"); } catch { return null; } };
-const guardarDia = () => { try { localStorage.setItem("empleo_dia", hoyTxt()); } catch {} };
+// Mismo aviso de día que el panel (motor_dia): las dos páginas comparten la sesión y una no debe cerrar la de la otra.
+const diaGuardado = () => { try { return localStorage.getItem("motor_dia"); } catch { return null; } };
+const guardarDia = () => { try { localStorage.setItem("motor_dia", hoyTxt()); } catch {} };
 
 async function iniciar() {
   let { data: { session } } = await sb.auth.getSession();
