@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bandeja de empleo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Libre+Caslon+Text:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* Hermana del panel de licitaciones (mismos colores y tipos), pero privada: por RLS solo la ve el dueño de la bandeja. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e7ecec);--mut:light-dark(#5b6168,#9aa6a8);
+--rule:light-dark(#e3e6e8,#22302f);--tint:light-dark(#f3f7f7,#13201f);--teal:light-dark(#0b5d63,#5cc3c9);
+--verde:#1f8a4c;--amarillo:#c99700;--rojo:#c23b2e;--gris:light-dark(#b7bdc2,#4b5658)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:980px;margin:0 auto;padding:0 18px}
+a{color:var(--teal)}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:700}
+header{border-bottom:1px solid var(--rule);padding:22px 0 16px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:28px}
+.who{color:var(--mut);font-size:14px;display:flex;gap:10px;align-items:center}
+.resumen{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:var(--mut)}
+.resumen b{color:var(--ink);font-size:20px;font-weight:600;margin-right:4px}
+.filtros{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px 0}
+.filtros .wrap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;width:100%}
+button{border:1px solid var(--rule);background:var(--bg);color:inherit;border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer;font:inherit;font-size:14px}
+button:hover{border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.tabs button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+select,input{border:1px solid var(--rule);background:var(--bg);color:inherit;border-radius:8px;padding:8px 10px;min-height:40px;font-size:16px}
+ul{list-style:none;margin:0;padding:0}
+.av{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 14px;padding:16px 0;border-bottom:1px solid var(--rule)}
+.dot{width:12px;height:12px;border-radius:50%;margin-top:7px;background:var(--gris)}
+.dot.verde{background:var(--verde)}.dot.amarillo{background:var(--amarillo)}.dot.rojo{background:var(--rojo)}
+.av h2{margin:0;font-size:19px;line-height:1.3}
+.av h2 a{color:inherit;text-decoration:none}.av h2 a:hover{text-decoration:underline}
+.meta{color:var(--mut);font-size:14px;margin-top:4px}
+.razon{font-size:15px;margin-top:6px}
+.prio{display:inline-block;font-size:12px;font-weight:600;color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,transparent);border-radius:10px;padding:1px 8px;margin-right:6px}
+.enc{font-weight:600}.enc.alto{color:var(--verde)}.enc.medio{color:var(--amarillo)}.enc.bajo{color:var(--rojo)}
+.acciones{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.si[aria-pressed=true]{background:var(--verde);border-color:var(--verde);color:#fff}
+.pos[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.no[aria-pressed=true]{background:var(--rojo);border-color:var(--rojo);color:#fff}
+.nota{flex:1 1 220px;font-size:14px;min-height:36px}
+.vacio,.login{padding:48px 0;color:var(--mut)}
+.login form{display:flex;gap:8px;flex-wrap:wrap}.login .ok{color:var(--teal)}
+footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
+@media(max-width:600px){.av h2{font-size:17px}h1{font-size:24px}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><h1>Bandeja de empleo</h1><div class="who" id="who"></div></div>
+  <div class="resumen" id="resumen"></div>
+</div></header>
+<div class="filtros" id="barra" hidden><div class="wrap">
+  <div class="tabs" id="tabs">
+    <button data-v="revisar" aria-pressed="true">Por revisar</button>
+    <button data-v="me_interesa" aria-pressed="false">Me interesa</button>
+    <button data-v="postule" aria-pressed="false">Postulé</button>
+    <button data-v="no" aria-pressed="false">No</button>
+    <button data-v="todas" aria-pressed="false">Todas</button>
+  </div>
+  <select id="fSem" aria-label="Semáforo"><option value="">Todo semáforo</option><option value="verde">Verde</option><option value="amarillo">Amarillo</option></select>
+  <select id="fDed" aria-label="Dedicación"><option value="">Toda dedicación</option><option value="medio_tiempo">Medio tiempo</option><option value="por_horas">Por horas</option><option value="proyecto">Por proyecto</option><option value="tiempo_completo">Tiempo completo (encaje ≥ 95 %)</option><option value="no_dice">Sin dato</option></select>
+  <select id="fFuente" aria-label="Fuente"><option value="">Toda fuente</option></select>
+  <select id="fOrden" aria-label="Orden"><option value="prio">Orden: Mercor, semáforo y encaje</option><option value="pago">Orden: pago, mayor a menor</option><option value="nuevas">Orden: más recientes</option></select>
+  <input type="search" id="fTexto" placeholder="Buscar cargo o empresa" aria-label="Buscar">
+</div></div>
+<main class="wrap" id="main"><p class="vacio">Cargando…</p></main>
+<footer class="wrap">Fuentes: <a href="https://www.getonbrd.com">Get on Board</a>, <a href="https://remotive.com">Remotive</a>, <a href="https://remoteok.com">Remote OK</a>, <a href="https://weworkremotely.com">We Work Remotely</a>, <a href="https://himalayas.app">Himalayas</a>, publicaciones públicas que Google indexa (LinkedIn, Facebook, Instagram, Computrabajo, elempleo, Indeed, Magneto) y las alertas que reenvías al correo del motor. DeepSeek estima encaje y pago; Python decide el semáforo. El motor no se registra ni postula en ningún sitio: postular es tuyo.</footer>
+<script>
+{
+const URL_SB = "https://fbskjtyvcsuqxszspfcc.supabase.co";
+const CLAVE = "sb_publishable_pR4z2PgoEMYXVqmUDHD-Hw_qmNox8Qp"; // pública por diseño; el RLS protege los datos
+// Dirección exacta registrada en Supabase Auth (Redirect URLs): agregarla antes de publicar esta página.
+const PAGINA_URL = "https://pablovesga.github.io/motor-licitaciones-panel/empleo.html";
+const volverA = () => location.hostname.endsWith("github.io") ? PAGINA_URL : location.origin + location.pathname;
+const llegoPorEnlace = /access_token=|[?&]code=/.test(location.hash + location.search);
+const sb = supabase.createClient(URL_SB, CLAVE);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NOMBRE = {pablo:"Pablo", nelson:"Nelson", diana:"Diana", zaira:"Zaira"};
+const FUENTE = {getonbrd:"Get on Board", remotive:"Remotive", remoteok:"Remote OK", weworkremotely:"We Work Remotely", himalayas:"Himalayas",
+  linkedin:"LinkedIn", facebook:"Facebook", instagram:"Instagram", computrabajo:"Computrabajo", elempleo:"elempleo", indeed:"Indeed",
+  magneto:"Magneto", torre:"Torre", mercor:"Mercor", micro1:"micro1", alignerr:"Alignerr", google:"Google", reenvio:"Reenviada por ti"};
+const DED = {medio_tiempo:"medio tiempo", por_horas:"por horas", proyecto:"por proyecto", tiempo_completo:"tiempo completo", no_dice:"dedicación sin dato"};
+const MOD = {remoto:"remoto", hibrido_bogota:"híbrido en Bogotá", presencial_bogota:"presencial en Bogotá", no_dice:""};
+const RANGO = {verde:0, amarillo:1, rojo:2};
+const nivel = p => p >= 70 ? "alto" : p >= 40 ? "medio" : "bajo";
+const millones = n => n == null ? null : "≈ COP " + (n / 1e6).toLocaleString("es-CO", {maximumFractionDigits:1}) + " M/mes";
+let yo = null, ofertas = [], vista = "revisar";
+
+const hoyTxt = () => new Date().toLocaleDateString("en-CA");
+const diaGuardado = () => { try { return localStorage.getItem("empleo_dia"); } catch { return null; } };
+const guardarDia = () => { try { localStorage.setItem("empleo_dia", hoyTxt()); } catch {} };
+
+async function iniciar() {
+  let { data: { session } } = await sb.auth.getSession();
+  if (session && llegoPorEnlace) guardarDia();
+  if (session && diaGuardado() !== hoyTxt()) { await sb.auth.signOut(); session = null; }
+  if (!session) return pantallaLogin();
+  const { data, error } = await sb.rpc("quien_soy");
+  if (error || !data) {
+    $("main").innerHTML = `<div class="login"><h2>Correo sin acceso</h2><p>${esc(session.user.email)} no tiene una bandeja de empleo.</p><button id="salir2">Salir</button></div>`;
+    $("salir2").onclick = salir; return;
+  }
+  yo = data;
+  $("who").innerHTML = `${esc(NOMBRE[yo] || yo)} · hasta medianoche <button id="salir">Salir</button>`;
+  $("salir").onclick = salir;
+  $("barra").hidden = false;
+  await cargar();
+}
+
+function pantallaLogin() {
+  $("main").innerHTML = `<div class="login"><h2>Entrar</h2><p>Escribe tu correo y te llega un enlace. Ábrelo en este mismo navegador. Esta bandeja es personal: cada quien ve solo sus ofertas.</p>
+  <form id="fl"><input type="email" id="correo" required placeholder="tu@correo.com" autocomplete="email" aria-label="Correo"><button>Enviar enlace</button></form><p id="msg"></p></div>`;
+  const msg = (t, ok) => { $("msg").className = ok ? "ok" : ""; $("msg").textContent = t; };
+  $("fl").onsubmit = async e => {
+    e.preventDefault();
+    const correo = $("correo").value.trim().toLowerCase();
+    msg("Enviando…", true);
+    const { error } = await sb.auth.signInWithOtp({ email: correo, options: { emailRedirectTo: volverA(), shouldCreateUser: false } });
+    if (error) return msg("No se pudo enviar: " + error.message);
+    msg(`Enlace enviado a ${correo}. Puede tardar un minuto; revisa también spam.`, true);
+  };
+}
+async function salir() { await sb.auth.signOut(); location.reload(); }
+
+async function cargar() {
+  const { data, error } = await sb.from("empleos_dia").select("*").limit(2000);
+  if (error) { $("main").innerHTML = `<p class="vacio">No se pudo leer la bandeja: ${esc(error.message)}</p>`; return; }
+  ofertas = data || [];
+  const fuentes = [...new Set(ofertas.map(o => o.fuente))].sort();
+  $("fFuente").innerHTML = `<option value="">Toda fuente</option>` + fuentes.map(f => `<option value="${esc(f)}">${esc(FUENTE[f] || f)}</option>`).join("");
+  pintar();
+}
+
+function filtradas() {
+  const t = $("fTexto").value.trim().toLowerCase(), sem = $("fSem").value, ded = $("fDed").value, fu = $("fFuente").value;
+  let l = ofertas.filter(o => vista === "todas" ? true : vista === "revisar" ? !o.marca : o.marca === vista);
+  if (sem) l = l.filter(o => o.semaforo === sem);
+  if (ded) l = l.filter(o => o.dedicacion === ded);
+  if (fu) l = l.filter(o => o.fuente === fu);
+  if (t) l = l.filter(o => `${o.cargo} ${o.empresa || ""}`.toLowerCase().includes(t));
+  const orden = $("fOrden").value;
+  l.sort(orden === "pago" ? (a, b) => (b.pago_cop_mes || 0) - (a.pago_cop_mes || 0)
+    : orden === "nuevas" ? (a, b) => (b.creado || "").localeCompare(a.creado || "")
+    : (a, b) => a.prioridad - b.prioridad || RANGO[a.semaforo] - RANGO[b.semaforo] || (b.encaje_pct || 0) - (a.encaje_pct || 0) || (b.pago_cop_mes || 0) - (a.pago_cop_mes || 0));
+  return l;
+}
+
+function pintar() {
+  const sin = ofertas.filter(o => !o.marca);
+  $("resumen").innerHTML = `<span><b>${sin.length}</b>por revisar</span><span><b>${sin.filter(o => o.semaforo === "verde").length}</b>verdes</span>` +
+    `<span><b>${ofertas.filter(o => o.marca === "me_interesa").length}</b>me interesan</span><span><b>${ofertas.filter(o => o.marca === "postule").length}</b>postulé</span>`;
+  const l = filtradas();
+  if (!l.length) { $("main").innerHTML = `<p class="vacio">Nada aquí por ahora.</p>`; return; }
+  $("main").innerHTML = `<ul>${l.map(fila).join("")}</ul>`;
+}
+
+function fila(o) {
+  const datos = [o.empresa, DED[o.dedicacion], MOD[o.modalidad], millones(o.pago_cop_mes) || o.salario_texto, o.ingles && o.ingles !== "no_dice" && o.ingles !== "no" ? "inglés " + o.ingles : null]
+    .filter(Boolean).map(esc).join(" · ");
+  const titulo = o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.cargo)}</a>` : esc(o.cargo);
+  const b = (v, clase, txt) => `<button class="${clase}" data-v="${v}" aria-pressed="${o.marca === v}">${txt}</button>`;
+  return `<li class="av" data-id="${esc(o.id)}"><span class="dot ${esc(o.semaforo)}"></span><div>
+    <h2>${o.prioridad === 0 ? '<span class="prio">Prioridad</span>' : ""}${titulo}</h2>
+    <div class="meta">${datos}</div>
+    <div class="meta"><span class="enc ${nivel(o.encaje_pct || 0)}">encaje ${o.encaje_pct ?? "—"} %</span> · vía ${esc(FUENTE[o.fuente] || o.fuente)} · ${new Date(o.publicado || o.creado).toLocaleDateString("es-CO", {day:"numeric", month:"short"})}</div>
+    ${o.razon ? `<div class="razon">${esc(o.razon)}</div>` : ""}
+    <div class="acciones">${b("me_interesa", "si", "Me interesa")}${b("postule", "pos", "Postulé")}${b("no", "no", "No")}
+      <input class="nota" placeholder="Nota (por qué, fecha de la prueba…)" value="${esc(o.marca_nota || "")}" aria-label="Nota"></div>
+  </div></li>`;
+}
+
+$("main").addEventListener("click", async e => {
+  const b = e.target.closest(".acciones button"); if (!b) return;
+  const li = b.closest("li"), o = ofertas.find(x => x.id === li.dataset.id);
+  const valor = o.marca === b.dataset.v ? null : b.dataset.v;   // tocar de nuevo quita la marca
+  const nota = li.querySelector(".nota").value.trim() || null;
+  const { error } = valor
+    ? await sb.from("empleo_marcas").upsert({ empleo_id: o.id, quien: yo, valor, nota }, { onConflict: "empleo_id,quien" })
+    : await sb.from("empleo_marcas").delete().eq("empleo_id", o.id).eq("quien", yo);
+  if (error) return alert("No se pudo guardar: " + error.message);
+  o.marca = valor; o.marca_nota = nota; pintar();
+});
+$("main").addEventListener("change", async e => {
+  if (!e.target.classList.contains("nota")) return;
+  const o = ofertas.find(x => x.id === e.target.closest("li").dataset.id);
+  o.marca_nota = e.target.value.trim() || null;
+  if (o.marca) await sb.from("empleo_marcas").update({ nota: o.marca_nota }).eq("empleo_id", o.id).eq("quien", yo);
+});
+$("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  vista = b.dataset.v;
+  for (const x of $("tabs").children) x.setAttribute("aria-pressed", x === b);
+  pintar();
+});
+for (const id of ["fSem", "fDed", "fFuente", "fOrden"]) $(id).onchange = pintar;
+$("fTexto").oninput = pintar;
+setInterval(() => { if (yo && diaGuardado() !== hoyTxt()) location.reload(); }, 60000);
+iniciar();
+}
+</script>
+</body>
+</html>
